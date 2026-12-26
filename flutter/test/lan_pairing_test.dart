@@ -1,9 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_hbb/lan_pairing/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Windows discovery completes even with unusable virtual adapters',
+      () async {
+    await expectLater(discover(), completion(isA<List<String>>()));
+  }, skip: !Platform.isWindows);
+
   final header = [...ascii.encode('RDP1'), 10, 0, 0, 1, ...List.filled(32, 0)];
   final pin = List.filled(32, 1);
   final challenge = List.filled(32, 13);

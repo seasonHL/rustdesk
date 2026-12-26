@@ -19,11 +19,48 @@ bool _private(InternetAddress address) {
 }
 
 Future<List<String>> discover() async {
-  final dns = MDnsClient();
+  if (!Platform.isWindows) return _discover(MDnsClient());
+
+  final interfaces =
+      await NetworkInterface.list(type: InternetAddressType.IPv4);
+  final addresses = interfaces.expand((nic) => nic.addresses).where(_private);
+  final results = await Future.wait(addresses.map(_discoverWindows));
+  return results.expand((hosts) => hosts).toSet().take(16).toList();
+}
+
+Future<List<String>> _discoverWindows(InternetAddress address) async {
+  // Use a one-shot mDNS query per adapter. An ephemeral source port requests
+  // unicast replies, so no multicast group membership is needed on Windows.
+  RawDatagramSocket? socket;
+  try {
+    final dns = MDnsClient(rawDatagramSocketFactory: (host, port,
+        {bool reuseAddress = true,
+        bool reusePort = false,
+        int ttl = 255}) async {
+      final udp = await RawDatagramSocket.bind(address, 0, ttl: ttl);
+      socket = udp;
+      udp.setRawOption(RawSocketOption(RawSocketOption.levelIPv4,
+          RawSocketOption.IPv4MulticastInterface, address.rawAddress));
+      return udp;
+    });
+    return await _discover(dns);
+  } on SocketException {
+    return [];
+  } on OSError {
+    return [];
+  } finally {
+    socket?.close();
+  }
+}
+
+Future<List<String>> _discover(MDnsClient dns) async {
   const wait = Duration(milliseconds: 1500);
   final hosts = <String>{};
   try {
-    await dns.start();
+    await dns.start(
+      interfacesFactory:
+          Platform.isWindows ? (_) async => <NetworkInterface>[] : null,
+    );
     final names = await dns
         .lookup<PtrResourceRecord>(
           ResourceRecordQuery.serverPointer('_rdpair._tcp.local'),
