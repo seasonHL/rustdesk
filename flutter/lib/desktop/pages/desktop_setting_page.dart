@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_hbb/lan_pairing/pairing.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1972,6 +1973,12 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
                   icon: Icons.dns_outlined,
                   title: 'ID/Relay Server',
                   onTap: () => showServerSettings(gFFI.dialogManager, setState),
+                ),
+              if (!hideServer && !isWeb)
+                listTile(
+                  icon: Icons.devices_outlined,
+                  title: 'Pair with LAN server',
+                  onTap: () => showLanPairing(context),
                 ),
               if (!hideProxy && !hideServer) divider,
               if (!hideProxy)

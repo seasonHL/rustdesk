@@ -848,5 +848,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Take over", "接管"),
         ("mcp-server-tip", "允许 Claude 等 MCP 客户端通过 RustDesk 控制远程电脑。客户端以 --mcp 参数启动 RustDesk，不开放网络端口；每次连接和控制请求都需要你的批准。"),
         ("An MCP client wants to connect to {} and take initial control. Your input is blocked until you take over. Allow?", "MCP 客户端想要连接到 {} 并获得初始控制权。在您接管前，您的输入将被阻止。是否允许？"),
+        ("Pair with LAN server", "与局域网服务器配对"),
+        ("No LAN server found", "未发现局域网服务器，请确认 Mac 配对助手已启动且设备在同一网络"),
+        ("Pairing failed or expired", "配对失败或已过期，请稍后重试"),
+        ("Check that both devices show the same number before switching servers", "请核对两台设备的数字。双方确认后将切换服务器，可能退出当前账号。"),
+        ("Stop automatic discovery", "停止自动发现"),
+        ("Numbers match", "数字一致，允许"),
     ].iter().cloned().collect();
 }
