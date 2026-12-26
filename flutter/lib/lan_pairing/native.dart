@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../common.dart';
 import '../consts.dart';
 import '../models/platform_model.dart';
+import '../utils/multi_window_manager.dart';
 import 'protocol.dart';
 
 const _trust = 'lan-pairing-v1';
@@ -51,7 +53,7 @@ Future<void> _apply(Identity server) async {
     if (!_matches(await _settings(), server)) throw StateError('Save failed');
     await bind.mainSetLocalOption(
       key: _trust,
-      value: jsonEncode([server.host, server.key, server.pin]),
+      value: server.saved,
     );
     _device.value = server;
   } catch (_) {
@@ -85,8 +87,7 @@ Future<Identity?> _scanSaved() async {
       _device.value = null;
       return null;
     }
-    final values = jsonDecode(saved) as List;
-    final trusted = Identity(values[0], values[1], values[2]);
+    final trusted = Identity.fromSaved(saved);
     final current = await _settings();
     if (_dialogOpen || bind.mainGetLocalOption(key: _trust) != saved) {
       return null;
@@ -98,10 +99,11 @@ Future<Identity?> _scanSaved() async {
     _device.value = trusted;
     final names = <String, String>{};
     final hosts = await discover(names: names);
-    final found = await trusted.locate([
-      if (hosts.contains(trusted.host)) trusted.host,
-      ...hosts,
-    ], _identify);
+    // A multi-homed Mac may advertise multiple addresses for the same device.
+    final preferred = hosts.remove(trusted.host)
+        ? await trusted.locate([trusted.host], _identify)
+        : null;
+    final found = preferred ?? await trusted.locate(hosts, _identify);
     if (found == null ||
         !_matches(await _settings(), trusted) ||
         _dialogOpen ||
@@ -115,24 +117,40 @@ Future<Identity?> _scanSaved() async {
   }
 }
 
+String _desktopError(Identity server) =>
+    '${translate('Connection Error')} · ${server.desktopAddress}\n'
+    '${translate('Enable direct IP access')} · ${translate('Remote Port')} ${server.desktopPort}';
+
+Future<String?> resolvePairedDesktop(String pairing, {bool notify = false}) async {
+  final current = _device.value;
+  final original = Identity.fromSaved(pairing);
+  if (current == null || !original.sameDevice(current) || !_allowed) return null;
+  final found =
+      await current.locate([current.host], _identify) ?? await _refresh();
+  if (found == null ||
+      !original.sameDevice(found) ||
+      !_matches(await _settings(), found) ||
+      bind.mainGetLocalOption(key: _trust) != found.saved) {
+    if (notify) showToast(translate('Connection Error'));
+    return null;
+  }
+  if (!await found.desktopAvailable()) {
+    if (notify) showToast(_desktopError(found));
+    return null;
+  }
+  if (bind.mainGetLocalOption(key: _trust) != found.saved) return null;
+  return found.desktopAddress;
+}
+
 Future<void> _openDesktop(BuildContext context, Identity selected) async {
   if (_connecting) return;
   _connecting = true;
   try {
-    // Never send a remote desktop request to a reassigned address.
-    final found =
-        await selected.locate([selected.host], _identify) ?? await _refresh();
-    if (!context.mounted) return;
-    final active = _device.value;
-    if (found == null ||
-        !selected.sameDevice(found) ||
-        active == null ||
-        !active.sameDevice(found) ||
-        active.host != found.host) {
-      showToast(translate('Connection Error'));
-      return;
-    }
-    connect(context, found.desktopAddress);
+    final address = await resolvePairedDesktop(selected.saved, notify: true);
+    if (!context.mounted || address == null) return;
+    final found = _device.value;
+    if (found == null || address != found.desktopAddress) return;
+    await rustDeskWinManager.newRemoteDesktop(address, lanPairing: found.saved);
   } finally {
     _connecting = false;
   }
@@ -202,6 +220,8 @@ class _PairDialog extends StatefulWidget {
 
 class _PairDialogState extends State<_PairDialog> {
   PairSession? session;
+  String port = '${_device.value?.desktopPort ?? defaultDesktopPort}';
+  String? desktopError;
   List<String> hosts = [];
   final names = <String, String>{};
   String message = 'Connecting...';
@@ -226,6 +246,7 @@ class _PairDialogState extends State<_PairDialog> {
 
   Future<void> scan() async {
     setState(() {
+      desktopError = null;
       message = 'Connecting...';
       hosts = [];
     });
@@ -241,19 +262,25 @@ class _PairDialogState extends State<_PairDialog> {
     }
   }
 
-  void fail() {
+  void fail([String? error]) {
     if (!mounted) return;
     expiry?.cancel();
     session?.close();
     session = null;
     setState(() {
-      message = 'Pairing failed or expired';
+      desktopError = error;
+      message = error == null ? 'Pairing failed or expired' : '';
       code = null;
       accepted = confirmed = saving = false;
     });
   }
 
   Future<void> pair(String host) async {
+    final number = int.tryParse(port);
+    if (number == null || number < 1 || number > 65535) {
+      setState(() => message = 'Invalid port');
+      return;
+    }
     setState(() {
       hosts = [];
       message = 'Connecting...';
@@ -288,8 +315,15 @@ class _PairDialogState extends State<_PairDialog> {
     expiry?.cancel();
     setState(() => saving = true);
     try {
-      await _apply(session!.identity);
-      _name.value = names[session!.identity.host] ?? '';
+      final peer = session!.identity;
+      final server = Identity(peer.host, peer.key, peer.pin,
+          desktopPort: int.parse(port));
+      if (isDesktop && !await server.desktopAvailable()) {
+        return fail(_desktopError(server));
+      }
+      if (!mounted) return;
+      await _apply(server);
+      _name.value = names[server.host] ?? '';
       if (mounted) {
         Navigator.pop(context);
         showToast(translate('Successful'));
@@ -310,6 +344,18 @@ class _PairDialogState extends State<_PairDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (message.isNotEmpty) Text(translate(message)),
+              if (desktopError != null) Text(desktopError!),
+              if (isDesktop && hosts.isNotEmpty)
+                TextFormField(
+                  initialValue: port,
+                  onChanged: (value) => port = value,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText:
+                        '${translate('Direct IP Access')} · ${translate('Remote Port')}',
+                  ),
+                ),
               for (final host in hosts)
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),

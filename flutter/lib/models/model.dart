@@ -58,6 +58,7 @@ final _constSessionId = Uuid().v4obj();
 const _restartReconnectSilentDelaySecs = 5;
 
 class CachedPeerData {
+  String? lanPairing;
   Map<String, dynamic> updatePrivacyMode = {};
   Map<String, dynamic> peerInfo = {};
   // No shapes: the core keeps them for the session, and the window a tab moves to asks it
@@ -74,6 +75,7 @@ class CachedPeerData {
   @override
   String toString() {
     return jsonEncode({
+      if (lanPairing != null) 'lanPairing': lanPairing,
       'updatePrivacyMode': updatePrivacyMode,
       'peerInfo': peerInfo,
       'lastCursorId': lastCursorId,
@@ -88,6 +90,7 @@ class CachedPeerData {
     try {
       final map = jsonDecode(s);
       final data = CachedPeerData();
+      data.lanPairing = map['lanPairing'];
       data.updatePrivacyMode = map['updatePrivacyMode'];
       data.peerInfo = map['peerInfo'];
       data.lastCursorId = map['lastCursorId'];
@@ -319,6 +322,7 @@ class FfiModel with ChangeNotifier {
   }
 
   handleCachedPeerData(CachedPeerData data, String peerId) async {
+    cachedPeerData.lanPairing = data.lanPairing;
     handleMsgBox({
       'type': 'success',
       'title': 'Successful',
@@ -947,7 +951,7 @@ class FfiModel with ChangeNotifier {
       if (_restartReconnectDelayTimer == null) {
         parent.target?.inputModel.setRelativeMouseMode(false);
         _cancelPendingMonitorRestore();
-        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+        _reconnectSession(sessionId, false);
         clearPermissions();
         // Retry once more after the silent window so restart reconnect attempts
         // are spaced by the empirical short cadence instead of only updating UI.
@@ -1127,6 +1131,53 @@ class FfiModel with ChangeNotifier {
     _pendingRestoreTimer = null;
   }
 
+  bool _resolvingLan = false;
+
+  Future<String?> pairedDesktopAddress() async {
+    try {
+      final response = await rustDeskWinManager
+          .call(WindowType.Main, 'resolvePairedDesktop', cachedPeerData.lanPairing)
+          .timeout(const Duration(seconds: 20));
+      final address = response.result;
+      if (address is String && address.isNotEmpty) return address;
+    } catch (e) {
+      debugPrint('LAN address lookup failed: $e');
+    }
+    return null;
+  }
+
+  Future<void> _reconnectSession(SessionID id, bool forceRelay) async {
+    if (cachedPeerData.lanPairing == null) {
+      bind.sessionReconnect(sessionId: id, forceRelay: forceRelay);
+      return;
+    }
+    if (_resolvingLan) return;
+    _resolvingLan = true;
+    try {
+      final address = await pairedDesktopAddress();
+      if (parent.target?.closed != false) return;
+      if (address != null) {
+        await bind.sessionSetCommon(
+            sessionId: id, key: 'reconnect-paired-lan', value: address);
+        return;
+      }
+    } catch (e) {
+      debugPrint('LAN reconnect failed: $e');
+    } finally {
+      _resolvingLan = false;
+    }
+    if (parent.target?.closed != false || _restartReconnectDelayTimer != null) {
+      return;
+    }
+    // Never retry the old address after a failed identity check.
+    handleMsgBox({
+      'type': 'error',
+      'title': 'Connection Error',
+      'text': 'Remote desktop is offline',
+      'link': '',
+    }, id, parent.target!.id);
+  }
+
   void reconnect(OverlayDialogManager dialogManager, SessionID sessionId,
       bool forceRelay) {
     // Disable relative mouse mode before reconnecting to ensure cursor is released.
@@ -1135,7 +1186,7 @@ class FfiModel with ChangeNotifier {
     if (mcpWindowActive.value) {
       mcpPendingStatus = (state: 'connecting', message: null);
     }
-    bind.sessionReconnect(sessionId: sessionId, forceRelay: forceRelay);
+    _reconnectSession(sessionId, forceRelay);
     clearPermissions();
     dialogManager.dismissAll();
     dialogManager.showLoading(translate('Connecting...'),

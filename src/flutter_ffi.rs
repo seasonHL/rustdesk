@@ -3282,6 +3282,18 @@ pub fn main_set_common(_key: String, _value: String) {
 
 pub fn session_set_common(session_id: SessionID, key: String, value: String) {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        #[cfg(feature = "flutter")]
+        if key == "reconnect-paired-lan" {
+            let Ok(addr) = value.parse::<std::net::SocketAddrV4>() else {
+                return;
+            };
+            if !s.is_default() || !addr.ip().is_private() || addr.port() == 0 {
+                return;
+            }
+            s.lc.write().unwrap().paired_lan_addr = Some(value);
+            session_reconnect(session_id, false);
+            return;
+        }
         if key == "continue-insecure-connection"
         {
             s.continue_insecure_connection(value == "Y");

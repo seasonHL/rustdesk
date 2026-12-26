@@ -438,6 +438,11 @@ impl Client {
         }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
+            // Keep the original session and peer configuration key when DHCP moves a paired desktop.
+            #[cfg(feature = "flutter")]
+            let paired_addr = interface.get_lch().read().unwrap().paired_lan_addr.clone();
+            #[cfg(feature = "flutter")]
+            let peer = paired_addr.as_deref().unwrap_or(peer);
             return Ok((
                 (
                     connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
@@ -2842,6 +2847,8 @@ struct ConnToken {
 #[derive(Default)]
 pub struct LoginConfigHandler {
     id: String,
+    #[cfg(feature = "flutter")]
+    pub(crate) paired_lan_addr: Option<String>,
     pub conn_type: ConnType,
     pub is_terminal_admin: bool,
     hash: Hash,

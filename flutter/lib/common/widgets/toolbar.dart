@@ -586,9 +586,19 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
       {bool isFileTransfer = false,
       bool isViewCamera = false,
       bool isTcpTunneling = false,
-      bool isTerminal = false}) {
+      bool isTerminal = false}) async {
+    var target = id;
+    if (ffiModel.cachedPeerData.lanPairing != null) {
+      final address = await ffiModel.pairedDesktopAddress();
+      if (!context.mounted || ffi.closed) return;
+      if (address == null) {
+        showToast(translate('Connection Error'));
+        return;
+      }
+      target = address;
+    }
     final connToken = bind.sessionGetConnToken(sessionId: ffi.sessionId);
-    connect(context, id,
+    connect(context, target,
         loginMethod: bind.sessionGetCommonSync(
                 sessionId: ffi.sessionId, key: 'login_method', param: '') ??
             '',

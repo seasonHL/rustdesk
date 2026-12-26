@@ -40,6 +40,7 @@ class RemotePage extends StatefulWidget {
     required this.id,
     required this.toolbarState,
     this.sessionId,
+    this.lanPairing,
     this.tabWindowId,
     this.password,
     this.loginMethod = '',
@@ -55,6 +56,7 @@ class RemotePage extends StatefulWidget {
 
   final String id;
   final SessionID? sessionId;
+  final String? lanPairing;
   final int? tabWindowId;
   final int? display;
   final List<int>? displays;
@@ -152,6 +154,7 @@ class _RemotePageState extends State<RemotePage>
   void initState() {
     super.initState();
     _ffi = FFI(widget.sessionId);
+    _ffi.ffiModel.cachedPeerData.lanPairing = widget.lanPairing;
     if (isMacOS) {
       // SchedulerBinding.instance.lifecycleState is null in the first connection in a new window.
       _macOSLifecycleState = SchedulerBinding.instance.lifecycleState;

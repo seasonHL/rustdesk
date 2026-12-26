@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +6,21 @@ import 'package:flutter_hbb/lan_pairing/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a stalled pairing handshake times out and closes the connection',
+      () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final accepted = server.first;
+    final tcp = await RawSocket.connect(server.address, server.port);
+    final peer = await accepted;
+    addTearDown(peer.destroy);
+    final closed = peer.drain<void>();
+    await expectLater(
+        PairSession.handshake(tcp, timeout: const Duration(milliseconds: 250)),
+        throwsA(isA<TimeoutException>()));
+    await closed.timeout(const Duration(seconds: 2));
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
   test('Windows discovery completes even with unusable virtual adapters',
       () async {
     await expectLater(discover(), completion(isA<List<String>>()));
@@ -23,6 +39,21 @@ void main() {
     expect(await saved.locate(addresses.take(2), read), isNull);
     final found = await saved.locate(['10.0.0.4', ...addresses], read);
     expect(found?.desktopAddress, '10.0.0.3:21118');
+  });
+
+  test('custom port follows the verified device past a stalled address',
+      () async {
+    final old = Identity.fromSaved('["10.0.0.1","key","pin"]');
+    expect(old.desktopAddress, '10.0.0.1:21118');
+    final saved = Identity.fromSaved(
+        Identity(old.host, old.key, old.pin, desktopPort: 31005).saved);
+    final stalled = Completer<Identity>();
+    final found = await saved.locate([old.host, '10.0.0.2'], (host) async {
+      if (host == old.host) return stalled.future;
+      return Identity(host, old.key, old.pin);
+    }).timeout(const Duration(seconds: 1));
+    stalled.complete(old);
+    expect(found?.desktopAddress, '10.0.0.2:31005');
   });
 
   final header = [...ascii.encode('RDP1'), 10, 0, 0, 1, ...List.filled(32, 0)];
