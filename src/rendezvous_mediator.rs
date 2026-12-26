@@ -1475,7 +1475,11 @@ async fn direct_server(server: ServerPtr) {
                             hbb_common::Stream::from(stream, local_addr),
                             addr,
                             false,
-                            ConnectionMeta::default(), // Direct connections don't have server-side user context.
+                            ConnectionMeta {
+                                #[cfg(target_os = "macos")]
+                                lan_direct: true,
+                                ..Default::default()
+                            },
                         )
                         .await
                     );

@@ -5,12 +5,22 @@ pub(super) enum LoginMethod {
     #[default]
     Automatic,
     RequestApproval,
+    LanControl([u8; 32]),
 }
 
 impl LoginConfigHandler {
     pub(crate) fn set_login_method(&mut self, method: &str) -> bool {
         self.login_method = match method {
             "request-approval" => LoginMethod::RequestApproval,
+            _ if method.starts_with("lan-control:") => {
+                let Some(id) = crate::decode64(&method["lan-control:".len()..])
+                    .ok()
+                    .and_then(|v| v.try_into().ok())
+                else {
+                    return false;
+                };
+                LoginMethod::LanControl(id)
+            }
             _ => return false,
         };
         true
@@ -22,7 +32,8 @@ impl LoginConfigHandler {
 
     pub(crate) fn get_login_method(&self) -> &'static str {
         match self.login_method {
-            LoginMethod::Automatic => "",
+            // A desktop grant never travels to a file, terminal or tunnel session.
+            LoginMethod::Automatic | LoginMethod::LanControl(_) => "",
             LoginMethod::RequestApproval => "request-approval",
         }
     }

@@ -307,5 +307,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numbers match", ""),
         ("Paired LAN device", ""),
         ("Double-click to control the paired device", ""),
+        ("Revoke remote control and stop discovery", ""),
+        ("Device authorized for remote control", ""),
+        ("Server paired. Remote control still requires approval or a password.", ""),
+        ("Could not revoke access. Reconnect or run Manage.command on the Mac.", ""),
+        ("Device authorization revoked", ""),
+        ("Device authorization unavailable", ""),
+        ("Desktop does not support device authorization", ""),
     ].iter().cloned().collect();
 }

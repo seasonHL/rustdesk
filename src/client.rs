@@ -443,10 +443,18 @@ impl Client {
             let paired_addr = interface.get_lch().read().unwrap().paired_lan_addr.clone();
             #[cfg(feature = "flutter")]
             let peer = paired_addr.as_deref().unwrap_or(peer);
+            let mut stream = connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
+                .await?;
+            let grant = match interface.get_lch().read().unwrap().login_method {
+                login_method::LoginMethod::LanControl(id) => Some(id),
+                _ => None,
+            };
+            if let Some(id) = grant {
+                crate::lan_control::connect(&mut stream, &id).await?;
+            }
             return Ok((
                 (
-                    connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
-                        .await?,
+                    stream,
                     true,
                     None,
                     None,
@@ -4734,6 +4742,16 @@ pub async fn handle_hash(
     peer: &mut Stream,
 ) -> bool {
     lc.write().unwrap().hash = hash.clone();
+    if matches!(lc.read().unwrap().login_method, login_method::LoginMethod::LanControl(_)) {
+        if !peer.is_secured() || !crate::common::is_direct_ip_access(&interface.get_id()) {
+            return false;
+        }
+        if let Err(err) = send_login(lc, String::new(), String::new(), Vec::new(), trust, peer).await {
+            interface.on_error(&err.to_string());
+            return false;
+        }
+        return true;
+    }
     // Take care of password application order
 
     // switch_uuid

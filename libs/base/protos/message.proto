@@ -333,6 +333,7 @@ message CursorPosition {
 message Hash {
   string salt = 1;
   string challenge = 2;
+  bytes lan_control_nonce = 3;
 }
 
 enum ClipboardFormat {
@@ -1041,5 +1042,8 @@ message Message {
     PortForwardChannel port_forward_channel = 33;
     // Auto Login: the peer types the password only if it is at its logon or lock screen.
     OSLogin os_login = 34;
+    // Controller sends a grant ID and a fresh nonce. An empty reply marks
+    // the last plaintext frame before switching to directional stream keys.
+    bytes lan_control = 35;
   }
 }

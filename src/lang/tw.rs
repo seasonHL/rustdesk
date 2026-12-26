@@ -856,5 +856,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Numbers match", ""),
         ("Paired LAN device", "已配對的區域網路裝置"),
         ("Double-click to control the paired device", "按兩下控制已配對裝置"),
+        ("Revoke remote control and stop discovery", "撤銷控制授權並停止自動探索"),
+        ("Device authorized for remote control", "已取得遠端控制授權，按兩下裝置即可連線"),
+        ("Server paired. Remote control still requires approval or a password.", "僅配對了伺服器，遠端控制仍需核准或密碼。"),
+        ("Could not revoke access. Reconnect or run Manage.command on the Mac.", "無法撤銷授權，請重新連線或在 Mac 上執行 Manage.command。"),
+        ("Device authorization revoked", "裝置控制授權已撤銷"),
+        ("Device authorization unavailable", "裝置控制授權無法使用，請重新配對並在 Mac 上授權"),
+        ("Desktop does not support device authorization", "請更新 Mac 上的 RustDesk 並檢查是否允許裝置授權"),
     ].iter().cloned().collect();
 }

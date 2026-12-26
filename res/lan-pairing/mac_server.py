@@ -10,8 +10,11 @@ import socketserver
 import signal
 import ssl
 import subprocess
+import sys
 import threading
 import time
+
+import control
 
 PORT = 21120
 ROOT = Path.home() / "rustdesk-server" / "data"
@@ -19,14 +22,24 @@ PROMPT = threading.Lock()
 next_prompt = 0.0
 
 
-def approve(ip, code):
+def approve(ip, code, desktop):
     # Both values come from a numeric IPv4 address or locally computed digits.
     script = f'''set choice to display dialog "RustDesk · {ip}\n\n{code}\n\n仅当另一台设备显示相同数字时允许配对。配对不会授予远程控制权限。" buttons {{"拒绝", "数字一致，允许"}} default button 1 cancel button 1 giving up after 60
 if gave up of choice then return "no"
 return "yes"'''
+    if desktop:
+        script = f'''set choice to display dialog "RustDesk · {ip}\n\n{code}\n\n请核对另一台设备显示的数字。授权控制后，该设备以后无需输入 RustDesk 密码即可控制这台 Mac。可通过 Manage.command 随时撤销。" buttons {{"拒绝", "仅配对", "数字一致，授权控制"}} default button 1 cancel button 1 giving up after 60
+if gave up of choice then return "no"
+if button returned of choice is "数字一致，授权控制" then return "grant"
+return "yes"'''
     result = subprocess.run(["/usr/bin/osascript", "-e", script],
                             capture_output=True, timeout=65)
-    return result.returncode == 0 and result.stdout.strip() == b"yes"
+    if result.returncode == 0:
+        if desktop and result.stdout.strip() == b"grant":
+            return b"G"
+        if result.stdout.strip() == b"yes":
+            return b"Y"
+    return b"N"
 
 
 def read_exact(sock, size):
@@ -51,7 +64,14 @@ class Pairing(socketserver.BaseRequestHandler):
                     return
                 identity = b"RDP1" + socket.inet_aton(conn.getsockname()[0]) + key
                 conn.sendall(identity)
-                if read_exact(conn, 1) != b"P" or not PROMPT.acquire(False):
+                command = read_exact(conn, 1)
+                upgraded = conn.selected_alpn_protocol() == control.ALPN
+                if upgraded and command == b"R":
+                    ok = control.revoke(ROOT, conn, read_exact)
+                    conn.sendall(b"Y" if ok else b"N")
+                    return
+                desktop = upgraded and command == b"D"
+                if (not desktop and command != b"P") or not PROMPT.acquire(False):
                     return
                 try:
                     if time.monotonic() < next_prompt:
@@ -66,10 +86,17 @@ class Pairing(socketserver.BaseRequestHandler):
                     digest = hashlib.sha256(commitment + challenge + nonce).digest()
                     code = f"{int.from_bytes(digest[:4], 'big') % 1000000:06d}"
                     next_prompt = time.monotonic() + 15
-                    allowed = approve(self.client_address[0], code)
-                    conn.sendall(b"Y" if allowed else b"N")
+                    decision = approve(self.client_address[0], code, desktop)
+                    conn.sendall(decision)
                 finally:
                     PROMPT.release()
+                if decision == b"G":
+                    # No grant exists until both sides confirm and the
+                    # controller saves its pairing record.
+                    conn.settimeout(65)
+                    material = read_exact(conn, 64)
+                    control.enroll(ROOT, material, self.client_address[0])
+                    conn.sendall(b"Y")
         except (OSError, EOFError, ValueError, subprocess.TimeoutExpired):
             return
 
@@ -93,12 +120,17 @@ class Server(socketserver.ThreadingTCPServer):
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(cert, key)
+        control.directory(ROOT)
+        self.context.set_alpn_protocols([control.ALPN])
         self.pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).digest()
         super().__init__(("0.0.0.0", PORT), Pairing)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:] == ["--manage"]:
+        control.manage(ROOT)
+        raise SystemExit
     if not (ROOT / "id_ed25519.pub").is_file():
         raise SystemExit(f"Missing RustDesk OSS server key in {ROOT}")
     signal.signal(signal.SIGTERM, lambda *_: exit(0))

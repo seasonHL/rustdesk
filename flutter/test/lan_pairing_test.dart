@@ -56,6 +56,29 @@ void main() {
     expect(found?.desktopAddress, '10.0.0.2:31005');
   });
 
+  test('only a desktop with an enrollment challenge offers device control', () {
+    final legacy = [10, 1, 65, 18, 1, 66];
+    expect(hasControlNonce([legacy.length, ...legacy]), isFalse);
+    final fields = [...legacy, 26, 32, ...List.filled(32, 0)];
+    expect(hasControlNonce([fields.length, ...fields]), isTrue);
+    expect(hasControlNonce([fields.length, ...fields.take(12)]), isFalse);
+  });
+
+  test(
+      'an explicit desktop grant survives discovery without upgrading old pairs',
+      () async {
+    final old = Identity.fromSaved('["10.0.0.1","key","pin"]');
+    expect(old.loginMethod, isEmpty);
+    final id = base64Encode(List.filled(32, 1));
+    final saved = Identity.fromSaved(
+        Identity(old.host, old.key, old.pin, grant: id).saved);
+    final moved = await saved
+        .locate(['10.0.0.2'], (ip) async => Identity(ip, old.key, old.pin));
+    expect(moved?.loginMethod, 'lan-control:$id');
+    expect(moved?.grantLabel, '010101010101');
+    expect(moved?.desktopAddress, '10.0.0.2:21118');
+  });
+
   final header = [...ascii.encode('RDP1'), 10, 0, 0, 1, ...List.filled(32, 0)];
   final pin = List.filled(32, 1);
   final challenge = List.filled(32, 13);

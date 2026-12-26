@@ -37,9 +37,10 @@ bool _matches(ServerConfig current, Identity server) =>
     current.relayServer == '${server.host}:21117' &&
     current.apiServer.isEmpty;
 
-Future<void> _apply(Identity server) async {
+Future<void> _apply(Identity server, {Future<void> Function()? enroll}) async {
   if (!_allowed) throw StateError('Locked');
   final previous = await _settings();
+  final oldPair = enroll == null ? null : bind.mainGetLocalOption(key: _trust);
   try {
     await setServerConfig(
       null,
@@ -55,8 +56,18 @@ Future<void> _apply(Identity server) async {
       key: _trust,
       value: server.saved,
     );
+    if (enroll != null) {
+      if (bind.mainGetLocalOption(key: _trust) != server.saved) {
+        throw StateError('Device authorization was not saved');
+      }
+      await enroll();
+    }
     _device.value = server;
   } catch (_) {
+    if (oldPair != null &&
+        bind.mainGetLocalOption(key: _trust) == server.saved) {
+      await bind.mainSetLocalOption(key: _trust, value: oldPair);
+    }
     await setServerConfig(null, null, previous);
     rethrow;
   }
@@ -129,6 +140,7 @@ Future<String?> resolvePairedDesktop(String pairing, {bool notify = false}) asyn
       await current.locate([current.host], _identify) ?? await _refresh();
   if (found == null ||
       !original.sameDevice(found) ||
+      original.grant != found.grant ||
       !_matches(await _settings(), found) ||
       bind.mainGetLocalOption(key: _trust) != found.saved) {
     if (notify) showToast(translate('Connection Error'));
@@ -150,7 +162,8 @@ Future<void> _openDesktop(BuildContext context, Identity selected) async {
     if (!context.mounted || address == null) return;
     final found = _device.value;
     if (found == null || address != found.desktopAddress) return;
-    await rustDeskWinManager.newRemoteDesktop(address, lanPairing: found.saved);
+    await rustDeskWinManager.newRemoteDesktop(address,
+        loginMethod: found.loginMethod, lanPairing: found.saved);
   } finally {
     _connecting = false;
   }
@@ -160,10 +173,12 @@ Widget pairedLanDevice() => ValueListenableBuilder<Identity?>(
       valueListenable: _device,
       builder: (context, server, _) {
         if (server == null) return const SizedBox.shrink();
+        final grant = server.grant;
+        final hint = translate('Double-click to control the paired device');
         return Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Tooltip(
-              message: translate('Double-click to control the paired device'),
+              message: grant == null ? hint : '$hint · ${server.grantLabel}',
               child: Material(
                 color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
                 borderRadius: BorderRadius.circular(8),
@@ -173,7 +188,11 @@ Widget pairedLanDevice() => ValueListenableBuilder<Identity?>(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Row(children: [
-                      const Icon(Icons.desktop_mac_outlined, size: 20),
+                      Icon(
+                          grant == null
+                              ? Icons.desktop_mac_outlined
+                              : Icons.verified_user_outlined,
+                          size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                           child: ValueListenableBuilder<String>(
@@ -286,13 +305,17 @@ class _PairDialogState extends State<_PairDialog> {
       message = 'Connecting...';
     });
     try {
+      final requestControl = isDesktop &&
+          await Identity(host, '', '', desktopPort: number)
+              .desktopAvailable(requireControl: true);
+      if (!mounted) return;
       final connection = await PairSession.connect(host);
       if (!mounted) {
         connection.close();
         return;
       }
       session = connection;
-      final digits = await connection.compare();
+      final digits = await connection.compare(requestControl: requestControl);
       if (!mounted) return;
       setState(() {
         code = digits;
@@ -316,25 +339,81 @@ class _PairDialogState extends State<_PairDialog> {
     setState(() => saving = true);
     try {
       final peer = session!.identity;
-      final server = Identity(peer.host, peer.key, peer.pin,
-          desktopPort: int.parse(port));
-      if (isDesktop && !await server.desktopAvailable()) {
+      var server =
+          Identity(peer.host, peer.key, peer.pin, desktopPort: int.parse(port));
+      if (isDesktop &&
+          !await server.desktopAvailable(
+              requireControl: session!.controlApproved)) {
         return fail(_desktopError(server));
       }
       if (!mounted) return;
-      await _apply(server);
+      if (session!.controlApproved) {
+        final material = base64Decode(
+            await bind.mainGetCommon(key: 'new-lan-control-grant'));
+        if (!mounted) return;
+        if (material.length != 64) return fail();
+        server = Identity(peer.host, peer.key, peer.pin,
+            desktopPort: server.desktopPort,
+            grant: base64Encode(material.sublist(0, 32)));
+        await _apply(server, enroll: () => session!.enroll(material));
+      } else {
+        await _apply(server);
+      }
       _name.value = names[server.host] ?? '';
       if (mounted) {
         Navigator.pop(context);
-        showToast(translate('Successful'));
+        showToast(translate(!isDesktop
+            ? 'Successful'
+            : server.grant == null
+                ? 'Server paired. Remote control still requires approval or a password.'
+                : 'Device authorized for remote control'));
       }
     } catch (_) {
       fail();
     }
   }
 
+  Future<void> stopDiscovery(String saved, Identity? trusted) async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      if (bind.mainGetLocalOption(key: _trust) != saved) return fail();
+      if (trusted != null && trusted.grant != null) {
+        final found = await trusted.locate([trusted.host], _identify) ??
+            await trusted.locate(await discover(), _identify);
+        if (found == null) throw StateError('Offline');
+        final connection = await PairSession.connect(found.host);
+        try {
+          await connection.revoke(
+              trusted,
+              (request) =>
+                  bind.mainGetCommon(key: 'revoke-lan-control:$request'));
+        } finally {
+          connection.close();
+        }
+      }
+      if (bind.mainGetLocalOption(key: _trust) != saved) return fail();
+      await bind.mainSetLocalOption(key: _trust, value: '');
+      _device.value = null;
+      _name.value = '';
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      fail(translate(
+          'Could not revoke access. Reconnect or run Manage.command on the Mac.'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final saved = bind.mainGetLocalOption(key: _trust);
+    Identity? trusted;
+    if (saved.isNotEmpty) {
+      try {
+        trusted = Identity.fromSaved(saved);
+      } catch (_) {
+        // A malformed record can still be removed locally.
+      }
+    }
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
@@ -360,7 +439,7 @@ class _PairDialogState extends State<_PairDialog> {
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
                   title: Text(host),
-                  onTap: () => pair(host),
+                  onTap: saving ? null : () => pair(host),
                 ),
               if (code != null) ...[
                 Text(session!.identity.host),
@@ -371,18 +450,17 @@ class _PairDialogState extends State<_PairDialog> {
           ),
         ),
         actions: [
-          if (code == null && bind.mainGetLocalOption(key: _trust).isNotEmpty)
+          if (code == null && message != 'Connecting...' && saved.isNotEmpty)
             TextButton(
-              onPressed: () async {
-                await bind.mainSetLocalOption(key: _trust, value: '');
-                _device.value = null;
-                _name.value = '';
-                if (mounted) Navigator.pop(context);
-              },
-              child: Text(translate('Stop automatic discovery')),
+              onPressed: saving ? null : () => stopDiscovery(saved, trusted),
+              child: Text(translate(trusted?.grant == null
+                  ? 'Stop automatic discovery'
+                  : 'Revoke remote control and stop discovery')),
             ),
           if (code == null && message != 'Connecting...')
-            TextButton(onPressed: scan, child: Text(translate('Retry'))),
+            TextButton(
+                onPressed: saving ? null : scan,
+                child: Text(translate('Retry'))),
           TextButton(
             onPressed: saving ? null : () => Navigator.pop(context),
             child: Text(translate('Cancel')),

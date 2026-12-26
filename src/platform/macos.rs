@@ -798,7 +798,7 @@ fn user_behind_root_owner(
     (owner()? == 0).then_some(user)
 }
 
-fn console_session_user() -> Option<(String, u32)> {
+pub(crate) fn console_session_user() -> Option<(String, u32)> {
     use core_foundation::{base::TCFType, string::CFString};
     #[link(name = "SystemConfiguration", kind = "framework")]
     extern "C" {

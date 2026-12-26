@@ -3008,6 +3008,18 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    if let Some(request) = key.strip_prefix("revoke-lan-control:") {
+        return crate::lan_control::revoke_proof(request).unwrap_or_else(|err| {
+            log::trace!("LAN control revocation failed: {err}");
+            String::new()
+        });
+    }
+    if key == "new-lan-control-grant" {
+        return crate::lan_control::enrollment().unwrap_or_else(|err| {
+            log::trace!("LAN control enrollment failed: {err}");
+            String::new()
+        });
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {

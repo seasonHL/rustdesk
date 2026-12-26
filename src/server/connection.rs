@@ -78,6 +78,8 @@ pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 #[cfg(target_os = "linux")]
 mod linux_terminal;
 mod trusted_devices;
+#[cfg(target_os = "macos")]
+mod lan_control;
 
 const FAILURE_IDX_ID_WHITELIST: usize = 2;
 // How long a rejection counts, so also how long a blocked address stays blocked. Longer
@@ -342,6 +344,8 @@ enum ConnAuditPrimaryAuth {
     TemporaryPassword = 2,
     PermanentPassword = 3,
     SwitchSides = 4,
+    #[cfg(target_os = "macos")]
+    LanControl = 5,
 }
 
 impl ConnAuditPrimaryAuth {
@@ -404,6 +408,8 @@ pub struct Connection<'a> {
     require_2fa: Option<totp_rs::TOTP>,
     awaiting_2fa: bool,
     trusted_device: Option<crate::trusted_devices::host::Attempt>,
+    #[cfg(target_os = "macos")]
+    lan_grant: Option<crate::lan_control::host::Grant>,
     keyboard: bool,
     clipboard: bool,
     audio: bool,
@@ -588,6 +594,8 @@ impl Connection<'_> {
         unauthorized: UnauthorizedID,
     ) -> (Option<Duration>, Option<UnauthorizedID>) {
         let super::ConnectionMeta {
+            #[cfg(target_os = "macos")]
+            lan_direct,
             control_permissions,
             controlled_context,
             is_kcp,
@@ -629,6 +637,8 @@ impl Connection<'_> {
             require_2fa: crate::auth_2fa::get_2fa(None),
             awaiting_2fa: false,
             trusted_device: None,
+            #[cfg(target_os = "macos")]
+            lan_grant: None,
             // Defer display enumeration until login succeeds. Monitor login replaces this
             // with the primary index returned with the refreshed display snapshot.
             display_idx: 0,
@@ -723,6 +733,10 @@ impl Connection<'_> {
             conn_audit_two_factor: ConnAuditTwoFactor::None,
         };
         let addr = hbb_common::try_into_v4(addr);
+        #[cfg(target_os = "macos")]
+        if lan_direct && matches!(addr.ip(), IpAddr::V4(ip) if ip.is_private()) {
+            conn.offer_lan_control().await;
+        }
         if !conn.on_open(addr).await {
             conn.closed = true;
             // sleep to ensure msg got received.
@@ -1277,6 +1291,10 @@ impl Connection<'_> {
                     }
                 }
                 _ = second_timer.tick() => {
+                    #[cfg(target_os = "macos")]
+                    if !conn.check_lan_control().await {
+                        break;
+                    }
                     #[cfg(windows)]
                     conn.portable_check();
                     #[cfg(windows)]
@@ -2047,6 +2065,10 @@ impl Connection<'_> {
             return false;
         }
         if !self.check_trusted_device().await {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        if !self.check_lan_control().await {
             return false;
         }
         self.lr.trusted_device_v2_token.clear();
@@ -3081,6 +3103,10 @@ impl Connection<'_> {
     }
 
     async fn on_message(&mut self, msg: Message) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(message::Union::LanControl(hello)) = &msg.union {
+            return self.start_lan_control(hello).await;
+        }
         if let Some(message::Union::Misc(misc)) = &msg.union {
             // Move the CloseReason forward, as this message needs to be received when unauthorized, especially for kcp.
             if let Some(misc::Union::CloseReason(s)) = &misc.union {
@@ -3100,6 +3126,10 @@ impl Connection<'_> {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            #[cfg(target_os = "macos")]
+            if self.lan_grant.is_some() && (lr.union.is_some() || !lr.password.is_empty()) {
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3234,6 +3264,11 @@ impl Connection<'_> {
             let allow_logon_screen_password =
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
+
+            #[cfg(target_os = "macos")]
+            if self.lan_grant.is_some() {
+                return self.authorize_lan_control().await;
+            }
 
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()

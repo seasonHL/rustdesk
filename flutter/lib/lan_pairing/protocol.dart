@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
 const pairingPort = 21120;
+const _controlProtocol = 'rustdesk-control/1';
 const defaultDesktopPort = 21118;
 const _timeout = Duration(seconds: 4);
 
@@ -110,24 +111,42 @@ class Identity {
   final String key;
   final String pin;
   final int desktopPort;
+  final String? grant;
   const Identity(this.host, this.key, this.pin,
-      {this.desktopPort = defaultDesktopPort});
+      {this.desktopPort = defaultDesktopPort, this.grant});
 
   factory Identity.fromSaved(String saved) {
     final values = jsonDecode(saved) as List;
     final port = values.length == 3 ? defaultDesktopPort : values[3] as int;
     if (port < 1 || port > 65535) throw const FormatException();
-    return Identity(values[0], values[1], values[2], desktopPort: port);
+    final grant = values.length > 4 ? values[4] as String : null;
+    if (grant != null && base64Decode(grant).length != 32) {
+      throw const FormatException();
+    }
+    return Identity(values[0], values[1], values[2],
+        desktopPort: port, grant: grant);
   }
 
-  String get saved => jsonEncode(
-      [host, key, pin, if (desktopPort != defaultDesktopPort) desktopPort]);
+  String get saved => jsonEncode([
+        host,
+        key,
+        pin,
+        if (desktopPort != defaultDesktopPort || grant != null) desktopPort,
+        if (grant != null) grant,
+      ]);
+
+  String get loginMethod => grant == null ? '' : 'lan-control:$grant';
+
+  String get grantLabel => base64Decode(grant ?? '')
+      .take(6)
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
 
   bool sameDevice(Identity other) => key == other.key && pin == other.pin;
 
   String get desktopAddress => '$host:$desktopPort';
 
-  Future<bool> desktopAvailable() async {
+  Future<bool> desktopAvailable({bool requireControl = false}) async {
     final address = InternetAddress(host);
     if (!_private(address)) return false;
     Socket? socket;
@@ -139,10 +158,21 @@ class Identity {
       Future<bool> greeting() async {
         if (!await bytes.moveNext()) return false;
         final remaining = bytes.current & 3;
+        var frame = bytes.current;
         for (var i = 0; i < remaining; i++) {
           if (!await bytes.moveNext()) return false;
+          frame |= bytes.current << (8 * (i + 1));
         }
-        return await bytes.moveNext() && bytes.current == 0x4a;
+        if (!await bytes.moveNext() || bytes.current != 0x4a) return false;
+        if (!requireControl) return true;
+        final size = frame >> 2;
+        if (size > 1024) return false;
+        final payload = <int>[];
+        for (var i = 1; i < size; i++) {
+          if (!await bytes.moveNext()) return false;
+          payload.add(bytes.current);
+        }
+        return hasControlNonce(payload);
       }
 
       return await greeting().timeout(_timeout);
@@ -165,7 +195,8 @@ class Identity {
         if (!result.isCompleted &&
             candidate.host == address &&
             sameDevice(candidate)) {
-          result.complete(Identity(address, key, pin, desktopPort: desktopPort));
+          result.complete(Identity(address, key, pin,
+              desktopPort: desktopPort, grant: grant));
         }
       } catch (_) {
         // A stale advertisement must not hide a matching device on another IP.
@@ -177,11 +208,41 @@ class Identity {
   }
 }
 
+// Message.hash has only length-delimited fields. Recognition is a capability
+// check for the pairing dialog; the native stream authenticates both peers.
+bool hasControlNonce(List<int> payload) {
+  var offset = 0;
+  int length() {
+    var n = 0;
+    for (var shift = 0; shift <= 28 && offset < payload.length; shift += 7) {
+      final byte = payload[offset++];
+      n |= (byte & 127) << shift;
+      if (byte < 128) return n;
+    }
+    return -1;
+  }
+
+  final size = length();
+  if (size != payload.length - offset) return false;
+  while (offset < payload.length) {
+    final tag = length();
+    final count = length();
+    if (tag & 7 != 2 || count < 0 || offset + count > payload.length) {
+      return false;
+    }
+    if (tag == 26) return count == 32;
+    offset += count;
+  }
+  return false;
+}
+
 class PairSession {
   final RawSecureSocket _socket;
   final StreamIterator<int> _input;
   late final Identity identity;
   late final List<int> _header;
+  bool _controlRequested = false;
+  bool controlApproved = false;
 
   PairSession._(this._socket)
       : _input = StreamIterator(_socket
@@ -227,6 +288,7 @@ class PairSession {
       socket = await RawSecureSocket.secure(
         tcp,
         host: host,
+        supportedProtocols: const [_controlProtocol],
         onBadCertificate: (_) => true,
       ).timeout(timeout);
     } catch (_) {
@@ -256,8 +318,10 @@ class PairSession {
     }
   }
 
-  Future<String> compare() async {
-    _send([80]); // P
+  Future<String> compare({bool requestControl = false}) async {
+    _controlRequested =
+        requestControl && _socket.selectedProtocol == _controlProtocol;
+    _send([_controlRequested ? 68 : 80]); // D or legacy P
     final commitment = await _read(32).timeout(_timeout);
     final random = Random.secure();
     final challenge = List.generate(32, (_) => random.nextInt(256));
@@ -267,8 +331,36 @@ class PairSession {
     return comparisonCode(_header, pin, commitment, challenge, nonce);
   }
 
-  Future<bool> approved() async =>
-      (await _read(1).timeout(const Duration(seconds: 65))).single == 89;
+  Future<bool> approved() async {
+    final reply = (await _read(1).timeout(const Duration(seconds: 65))).single;
+    controlApproved = _controlRequested && reply == 71; // G
+    return controlApproved || reply == 89;
+  }
+
+  Future<void> enroll(List<int> bytes) async {
+    if (!controlApproved || bytes.length != 64) throw const FormatException();
+    _send(bytes);
+    if ((await _read(1).timeout(_timeout)).single != 89) {
+      throw const SocketException('Device enrollment failed');
+    }
+  }
+
+  Future<void> revoke(
+      Identity trusted, Future<String> Function(String) proof) async {
+    if (!trusted.sameDevice(identity) ||
+        _socket.selectedProtocol != _controlProtocol) {
+      throw const FormatException();
+    }
+    final id = base64Decode(trusted.grant!);
+    _send([82, ...id]); // R
+    final nonce = await _read(32).timeout(_timeout);
+    final response = base64Decode(await proof(base64Encode([...id, ...nonce])));
+    if (response.length != 32) throw const FormatException();
+    _send(response);
+    if ((await _read(1).timeout(_timeout)).single != 89) {
+      throw const SocketException('Device revocation failed');
+    }
+  }
 
   void close() {
     _socket.close();
