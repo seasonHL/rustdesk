@@ -18,17 +18,19 @@ bool _private(InternetAddress address) {
           ip[0] == 192 && ip[1] == 168);
 }
 
-Future<List<String>> discover() async {
-  if (!Platform.isWindows) return _discover(MDnsClient());
+Future<List<String>> discover({Map<String, String>? names}) async {
+  if (!Platform.isWindows) return _discover(MDnsClient(), names);
 
   final interfaces =
       await NetworkInterface.list(type: InternetAddressType.IPv4);
   final addresses = interfaces.expand((nic) => nic.addresses).where(_private);
-  final results = await Future.wait(addresses.map(_discoverWindows));
+  final results =
+      await Future.wait(addresses.map((ip) => _discoverWindows(ip, names)));
   return results.expand((hosts) => hosts).toSet().take(16).toList();
 }
 
-Future<List<String>> _discoverWindows(InternetAddress address) async {
+Future<List<String>> _discoverWindows(
+    InternetAddress address, Map<String, String>? names) async {
   // Use a one-shot mDNS query per adapter. An ephemeral source port requests
   // unicast replies, so no multicast group membership is needed on Windows.
   RawDatagramSocket? socket;
@@ -43,7 +45,7 @@ Future<List<String>> _discoverWindows(InternetAddress address) async {
           RawSocketOption.IPv4MulticastInterface, address.rawAddress));
       return udp;
     });
-    return await _discover(dns);
+    return await _discover(dns, names);
   } on SocketException {
     return [];
   } on OSError {
@@ -53,7 +55,8 @@ Future<List<String>> _discoverWindows(InternetAddress address) async {
   }
 }
 
-Future<List<String>> _discover(MDnsClient dns) async {
+Future<List<String>> _discover(
+    MDnsClient dns, Map<String, String>? names) async {
   const wait = Duration(milliseconds: 1500);
   final hosts = <String>{};
   try {
@@ -61,7 +64,7 @@ Future<List<String>> _discover(MDnsClient dns) async {
       interfacesFactory:
           Platform.isWindows ? (_) async => <NetworkInterface>[] : null,
     );
-    final names = await dns
+    final services = await dns
         .lookup<PtrResourceRecord>(
           ResourceRecordQuery.serverPointer('_rdpair._tcp.local'),
           timeout: wait,
@@ -70,7 +73,7 @@ Future<List<String>> _discover(MDnsClient dns) async {
         .take(16)
         .toSet();
     await Future.wait(
-      names.map((name) async {
+      services.map((name) async {
         final targets = await dns
             .lookup<SrvResourceRecord>(
               ResourceRecordQuery.service(name),
@@ -87,6 +90,9 @@ Future<List<String>> _discover(MDnsClient dns) async {
           )) {
             if (_private(record.address) && hosts.length < 16) {
               hosts.add(record.address.address);
+              // The advertised name is for display only.
+              names?[record.address.address] =
+                  target.substring(0, target.length - 6);
             }
           }
         }
@@ -103,6 +109,25 @@ class Identity {
   final String key;
   final String pin;
   const Identity(this.host, this.key, this.pin);
+
+  bool sameDevice(Identity other) => key == other.key && pin == other.pin;
+
+  String get desktopAddress => '$host:21118';
+
+  Future<Identity?> locate(Iterable<String> hosts,
+      Future<Identity> Function(String) identify) async {
+    for (final address in hosts.toSet()) {
+      try {
+        final candidate = await identify(address);
+        if (candidate.host == address && sameDevice(candidate)) {
+          return candidate;
+        }
+      } catch (_) {
+        // A stale advertisement must not hide a matching device on another IP.
+      }
+    }
+    return null;
+  }
 }
 
 class PairSession {

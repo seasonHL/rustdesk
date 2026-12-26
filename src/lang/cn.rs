@@ -854,5 +854,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Check that both devices show the same number before switching servers", "请核对两台设备的数字。双方确认后将切换服务器，可能退出当前账号。"),
         ("Stop automatic discovery", "停止自动发现"),
         ("Numbers match", "数字一致，允许"),
+        ("Paired LAN device", "已配对的局域网设备"),
+        ("Double-click to control the paired device", "双击控制已配对设备"),
     ].iter().cloned().collect();
 }

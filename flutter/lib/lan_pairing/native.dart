@@ -9,7 +9,10 @@ import '../models/platform_model.dart';
 import 'protocol.dart';
 
 const _trust = 'lan-pairing-v1';
-bool _busy = false;
+final _device = ValueNotifier<Identity?>(null);
+final _name = ValueNotifier<String>('');
+Future<Identity?>? _pending;
+bool _connecting = false;
 bool _dialogOpen = false;
 
 bool get _allowed =>
@@ -50,6 +53,7 @@ Future<void> _apply(Identity server) async {
       key: _trust,
       value: jsonEncode([server.host, server.key, server.pin]),
     );
+    _device.value = server;
   } catch (_) {
     await setServerConfig(null, null, previous);
     rethrow;
@@ -61,41 +65,120 @@ void startLanPairing() {
   Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
 }
 
-Future<void> _refresh() async {
-  if (_busy || _dialogOpen) return;
-  _busy = true;
+Future<Identity> _identify(String host) async {
+  final session = await PairSession.connect(host);
   try {
-    final saved = bind.mainGetLocalOption(key: _trust);
-    if (saved.isEmpty || !_allowed) return;
-    final values = jsonDecode(saved) as List;
-    final trusted = Identity(values[0], values[1], values[2]);
-    if (!_matches(await _settings(), trusted)) return;
-    final hosts = await discover();
-    if (hosts.contains(trusted.host)) return;
-    for (final host in hosts) {
-      PairSession? session;
-      try {
-        session = await PairSession.connect(host);
-        final found = session.identity;
-        if (found.pin != trusted.pin || found.key != trusted.key) continue;
-        if (!_dialogOpen &&
-            bind.mainGetLocalOption(key: _trust) == saved &&
-            _matches(await _settings(), trusted)) {
-          await _apply(found);
-        }
-        return;
-      } catch (_) {
-        // An unreachable or untrusted advertisement cannot change settings.
-      } finally {
-        session?.close();
-      }
-    }
-  } catch (_) {
-    // Keep the last verified configuration while offline.
+    return session.identity;
   } finally {
-    _busy = false;
+    session.close();
   }
 }
+
+Future<Identity?> _refresh() =>
+    _pending ??= _scanSaved().whenComplete(() => _pending = null);
+
+Future<Identity?> _scanSaved() async {
+  if (_dialogOpen) return null;
+  try {
+    final saved = bind.mainGetLocalOption(key: _trust);
+    if (saved.isEmpty || !_allowed) {
+      _device.value = null;
+      return null;
+    }
+    final values = jsonDecode(saved) as List;
+    final trusted = Identity(values[0], values[1], values[2]);
+    final current = await _settings();
+    if (_dialogOpen || bind.mainGetLocalOption(key: _trust) != saved) {
+      return null;
+    }
+    if (!_matches(current, trusted)) {
+      _device.value = null;
+      return null;
+    }
+    _device.value = trusted;
+    final names = <String, String>{};
+    final hosts = await discover(names: names);
+    final found = await trusted.locate([
+      if (hosts.contains(trusted.host)) trusted.host,
+      ...hosts,
+    ], _identify);
+    if (found == null ||
+        !_matches(await _settings(), trusted) ||
+        _dialogOpen ||
+        bind.mainGetLocalOption(key: _trust) != saved) return null;
+    if (found.host != trusted.host) await _apply(found);
+    _name.value = names[found.host] ?? '';
+    return found;
+  } catch (_) {
+    // Keep the last verified configuration while offline.
+    return null;
+  }
+}
+
+Future<void> _openDesktop(BuildContext context, Identity selected) async {
+  if (_connecting) return;
+  _connecting = true;
+  try {
+    // Never send a remote desktop request to a reassigned address.
+    final found =
+        await selected.locate([selected.host], _identify) ?? await _refresh();
+    if (!context.mounted) return;
+    final active = _device.value;
+    if (found == null ||
+        !selected.sameDevice(found) ||
+        active == null ||
+        !active.sameDevice(found) ||
+        active.host != found.host) {
+      showToast(translate('Connection Error'));
+      return;
+    }
+    connect(context, found.desktopAddress);
+  } finally {
+    _connecting = false;
+  }
+}
+
+Widget pairedLanDevice() => ValueListenableBuilder<Identity?>(
+      valueListenable: _device,
+      builder: (context, server, _) {
+        if (server == null) return const SizedBox.shrink();
+        return Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Tooltip(
+              message: translate('Double-click to control the paired device'),
+              child: Material(
+                color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onDoubleTap: () => _openDesktop(context, server),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(children: [
+                      const Icon(Icons.desktop_mac_outlined, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: ValueListenableBuilder<String>(
+                        valueListenable: _name,
+                        builder: (_, name, __) => Text(
+                            name.isEmpty
+                                ? translate('Paired LAN device')
+                                : name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      )),
+                      Text(server.host),
+                      const SizedBox(width: 8),
+                      TextButton(
+                          onPressed: () => _openDesktop(context, server),
+                          child: Text(translate('Connect'))),
+                    ]),
+                  ),
+                ),
+              ),
+            ));
+      },
+    );
 
 Future<void> showLanPairing(BuildContext context) async {
   if (!_allowed || _dialogOpen) return;
@@ -120,6 +203,7 @@ class _PairDialog extends StatefulWidget {
 class _PairDialogState extends State<_PairDialog> {
   PairSession? session;
   List<String> hosts = [];
+  final names = <String, String>{};
   String message = 'Connecting...';
   String? code;
   bool confirmed = false;
@@ -146,7 +230,7 @@ class _PairDialogState extends State<_PairDialog> {
       hosts = [];
     });
     try {
-      final results = await discover();
+      final results = await discover(names: names);
       if (!mounted) return;
       setState(() {
         hosts = results;
@@ -205,6 +289,7 @@ class _PairDialogState extends State<_PairDialog> {
     setState(() => saving = true);
     try {
       await _apply(session!.identity);
+      _name.value = names[session!.identity.host] ?? '';
       if (mounted) {
         Navigator.pop(context);
         showToast(translate('Successful'));
@@ -244,6 +329,8 @@ class _PairDialogState extends State<_PairDialog> {
             TextButton(
               onPressed: () async {
                 await bind.mainSetLocalOption(key: _trust, value: '');
+                _device.value = null;
+                _name.value = '';
                 if (mounted) Navigator.pop(context);
               },
               child: Text(translate('Stop automatic discovery')),

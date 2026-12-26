@@ -10,6 +10,21 @@ void main() {
     await expectLater(discover(), completion(isA<List<String>>()));
   }, skip: !Platform.isWindows);
 
+  test('a paired desktop follows its identity across IP changes', () async {
+    const saved = Identity('10.0.0.1', 'key', 'pin');
+    final devices = [
+      const Identity('10.0.0.1', 'key', 'other'),
+      const Identity('10.0.0.2', 'other', 'pin'),
+      const Identity('10.0.0.3', 'key', 'pin'),
+    ];
+    Future<Identity> read(String ip) async =>
+        devices.firstWhere((item) => item.host == ip);
+    final addresses = devices.map((item) => item.host);
+    expect(await saved.locate(addresses.take(2), read), isNull);
+    final found = await saved.locate(['10.0.0.4', ...addresses], read);
+    expect(found?.desktopAddress, '10.0.0.3:21118');
+  });
+
   final header = [...ascii.encode('RDP1'), 10, 0, 0, 1, ...List.filled(32, 0)];
   final pin = List.filled(32, 1);
   final challenge = List.filled(32, 13);
