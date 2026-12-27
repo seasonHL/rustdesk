@@ -24,6 +24,9 @@ impl Connection<'_> {
             }
         };
         self.lan_grant = Some(grant);
+        // The controller skips plaintext TestDelay probes while waiting for the LAN ack.
+        // Let the next tick send an encrypted probe instead of waiting for a reply.
+        self.last_test_delay = None;
         let mut greeting = Message::new();
         greeting.set_hash(self.hash.clone());
         self.send(greeting).await;
