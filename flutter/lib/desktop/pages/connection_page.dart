@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
@@ -15,7 +14,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart';
-import '../../lan_pairing/pairing.dart';
+import '../../common/widgets/home_style.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
@@ -37,9 +36,6 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   final _svcStopped = Get.find<RxBool>(tag: 'stop-service');
   final _svcIsUsingPublicServer = true.obs;
   Timer? _updateTimer;
-
-  double get em => 14.0;
-  double? get height => bind.isIncomingOnly() ? null : em * 3;
 
   void onUsePublicServerGuide() {
     const url = "https://rustdesk.com/pricing";
@@ -67,49 +63,6 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   @override
   Widget build(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
-    startServiceWidget() => Offstage(
-          offstage: !_svcStopped.value,
-          child: InkWell(
-                  onTap: () async {
-                    await start_service(true);
-                  },
-                  child: Text(translate("Start service"),
-                      style: TextStyle(
-                          decoration: TextDecoration.underline, fontSize: em)))
-              .marginOnly(left: em),
-        );
-
-    setupServerWidget() => Flexible(
-          child: Offstage(
-            offstage: !(!_svcStopped.value &&
-                stateGlobal.svcStatus.value == SvcStatus.ready &&
-                _svcIsUsingPublicServer.value),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(', ', style: TextStyle(fontSize: em)),
-                Flexible(
-                  child: InkWell(
-                    onTap: onUsePublicServerGuide,
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            translate('setup_server_tip'),
-                            style: TextStyle(
-                                decoration: TextDecoration.underline,
-                                fontSize: em),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              ],
-            ),
-          ),
-        );
-
     basicWidget() => Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -125,33 +78,44 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
                         ? Color.fromARGB(255, 50, 190, 166)
                         : Color.fromARGB(255, 224, 79, 95)),
               ),
-            ).marginSymmetric(horizontal: em),
-            Container(
-              width: isIncomingOnly ? 226 : null,
-              child: _buildConnStatusMsg(),
             ),
-            // stop
-            if (!isIncomingOnly) startServiceWidget(),
-            // ready && public
-            // No need to show the guide if is custom client.
-            if (!isIncomingOnly) setupServerWidget(),
+            const SizedBox(width: 8),
+            Expanded(child: _buildConnStatusMsg()),
           ],
         );
 
-    return Container(
-      height: height,
-      child: Obx(() => isIncomingOnly
-          ? Column(
-              children: [
-                basicWidget(),
-                Align(
-                        child: startServiceWidget(),
-                        alignment: Alignment.centerLeft)
-                    .marginOnly(top: 2.0, left: 22.0),
-              ],
-            )
-          : basicWidget()),
-    ).paddingOnly(right: isIncomingOnly ? 8 : 0);
+    return Obx(() {
+      final stopped = _svcStopped.value;
+      final guide = !isIncomingOnly &&
+          !stopped &&
+          stateGlobal.svcStatus.value == SvcStatus.ready &&
+          _svcIsUsingPublicServer.value;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            basicWidget(),
+            if (stopped || guide)
+              TextButton(
+                onPressed: stopped
+                    ? () => start_service(true)
+                    : onUsePublicServerGuide,
+                child: Text(
+                    translate(stopped ? 'Start service' : 'setup_server_tip'),
+                    style: TextStyle(
+                      fontSize: stopped ? 14 : 12,
+                      height: 1.4,
+                      color: stopped
+                          ? HomeStyle.blue(context)
+                          : HomeStyle.secondary(context),
+                      decoration: TextDecoration.underline,
+                    )),
+              ),
+          ],
+        ),
+      );
+    });
   }
 
   _buildConnStatusMsg() {
@@ -164,7 +128,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               : stateGlobal.svcStatus.value == SvcStatus.notReady
                   ? translate("not_ready_status")
                   : translate('Ready'),
-      style: TextStyle(fontSize: em),
+      style: const TextStyle(fontSize: 14),
     );
   }
 
@@ -202,7 +166,6 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// Controller for the id input bar.
   final _idController = IDTextEditingController();
 
-  final RxBool _idInputFocused = false.obs;
   final FocusNode _idFocusNode = FocusNode();
   final TextEditingController _idEditingController = TextEditingController();
 
@@ -289,7 +252,6 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 
   void onFocusChanged() {
-    _idInputFocused.value = _idFocusNode.hasFocus;
     if (_idFocusNode.hasFocus) {
       if (_allPeersLoader.needLoad) {
         _allPeersLoader.getAllPeers();
@@ -304,27 +266,14 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   @override
   Widget build(BuildContext context) {
-    final isOutgoingOnly = bind.isOutgoingOnly();
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-            child: Column(
-          children: [
-            Row(
-              children: [
-                Flexible(child: _buildRemoteIDTextField(context)),
-              ],
-            ).marginOnly(top: 22),
-            SizedBox(height: 12),
-            Divider().paddingOnly(right: 12),
-            pairedLanDevice(),
-            Expanded(child: PeerTabPage()),
-          ],
-        ).paddingOnly(left: 12.0)),
-        if (!isOutgoingOnly) const Divider(height: 1),
-        if (!isOutgoingOnly) OnlineStatusWidget()
+        _buildRemoteIDTextField(context).paddingOnly(top: 20, right: 16),
+        const Divider(height: 28).paddingOnly(right: 16),
+        const Expanded(child: PeerTabPage()),
       ],
-    );
+    ).paddingOnly(left: 16);
   }
 
   /// Callback for the connect button.
@@ -335,6 +284,10 @@ class _ConnectionPageState extends State<ConnectionPage>
       bool isTerminal = false,
       bool isTcpTunneling = false}) {
     var id = _idController.id;
+    if (id.isEmpty) {
+      _idFocusNode.requestFocus();
+      return;
+    }
     connect(context, id,
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
@@ -380,16 +333,12 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// UI for the remote ID TextField.
   /// Search for a peer.
   Widget _buildRemoteIDTextField(BuildContext context) {
-    var w = Container(
-      width: 320 + 20 * 2,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-      decoration: BoxDecoration(
-          borderRadius: const BorderRadius.all(Radius.circular(13)),
-          border: Border.all(color: Theme.of(context).colorScheme.background)),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
       child: Ink(
         child: Column(
           children: [
-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
+            getConnectionPageTitle(context, false).marginOnly(bottom: 12),
             Row(
               children: [
                 Expanded(
@@ -451,36 +400,47 @@ class _ConnectionPageState extends State<ConnectionPage>
                   ) {
                     updateTextAndPreserveSelection(
                         fieldTextEditingController, _idController.text);
-                    return Obx(() => TextField(
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          keyboardType: TextInputType.visiblePassword,
-                          focusNode: fieldFocusNode,
-                          style: const TextStyle(
-                            fontFamily: 'WorkSans',
-                            fontSize: 22,
-                            height: 1.4,
-                          ),
-                          maxLines: 1,
-                          cursorColor:
-                              Theme.of(context).textTheme.titleLarge?.color,
-                          decoration: InputDecoration(
-                              filled: false,
-                              counterText: '',
-                              hintText: _idInputFocused.value
-                                  ? null
-                                  : translate('Enter Remote ID'),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 15, vertical: 13)),
-                          controller: fieldTextEditingController,
-                          inputFormatters: [IDTextInputFormatter()],
-                          onChanged: (v) {
-                            _idController.id = v;
-                          },
-                          onSubmitted: (_) {
-                            onConnect();
-                          },
-                        ).workaroundFreezeLinuxMint());
+                    return TextField(
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.visiblePassword,
+                      focusNode: fieldFocusNode,
+                      style: const TextStyle(
+                        fontFamily: 'WorkSans',
+                        fontSize: 22,
+                        height: 1.4,
+                      ),
+                      maxLines: 1,
+                      cursorColor:
+                          Theme.of(context).textTheme.titleLarge?.color,
+                      decoration: InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          counterText: '',
+                          hintText: translate('Enter Remote ID'),
+                          hintStyle: TextStyle(
+                              fontSize: 16,
+                              color: HomeStyle.secondary(context)),
+                          enabledBorder: OutlineInputBorder(
+                              borderRadius: HomeStyle.radius,
+                              borderSide: BorderSide(
+                                  color: HomeStyle.secondary(context)
+                                      .withAlpha(128))),
+                          focusedBorder: const OutlineInputBorder(
+                              borderRadius: HomeStyle.radius,
+                              borderSide:
+                                  BorderSide(color: MyTheme.accent, width: 2)),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12)),
+                      controller: fieldTextEditingController,
+                      inputFormatters: [IDTextInputFormatter()],
+                      onChanged: (v) {
+                        _idController.id = v;
+                      },
+                      onSubmitted: (_) {
+                        onConnect();
+                      },
+                    ).workaroundFreezeLinuxMint();
                   },
                   onSelected: (option) {
                     setState(() {
@@ -550,121 +510,117 @@ class _ConnectionPageState extends State<ConnectionPage>
                     );
                   },
                 )),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 13.0),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                SizedBox(
-                  height: 28.0,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      onConnect();
-                    },
-                    child: Text(translate("Connect")),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  height: 28.0,
-                  width: 28.0,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).dividerColor),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: StatefulBuilder(
-                      builder: (context, setState) {
-                        var offset = Offset(0, 0);
-                        return Obx(() => InkWell(
-                              child: _menuOpen.value
-                                  ? Transform.rotate(
-                                      angle: pi,
-                                      child: Icon(IconFont.more, size: 14),
+                const SizedBox(width: 12),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _idController,
+                  builder: (context, value, _) {
+                    final enabled = _idController.id.isNotEmpty;
+                    return Row(children: [
+                      SizedBox(
+                        height: 48,
+                        child: ElevatedButton(
+                          style: HomeStyle.connect,
+                          onPressed: enabled ? () => onConnect() : null,
+                          child: Text(translate("Connect")),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Obx(() => IconButton(
+                            tooltip: translate('More'),
+                            icon: Icon(_menuOpen.value
+                                ? Icons.expand_less
+                                : Icons.expand_more),
+                            onPressed: !enabled
+                                ? null
+                                : () async {
+                                    final box =
+                                        context.findRenderObject() as RenderBox;
+                                    final overlay = Overlay.of(context)
+                                        .context
+                                        .findRenderObject() as RenderBox;
+                                    final origin = box.localToGlobal(
+                                        box.size.bottomRight(Offset.zero),
+                                        ancestor: overlay);
+                                    _menuOpen.value = true;
+                                    await mod_menu
+                                        .showMenu(
+                                      context: context,
+                                      position: RelativeRect.fromRect(
+                                          origin & Size.zero,
+                                          Offset.zero & overlay.size),
+                                      items: [
+                                        (
+                                          'Transfer file',
+                                          () => onConnect(isFileTransfer: true)
+                                        ),
+                                        if (!isViewCameraMenuHidden())
+                                          (
+                                            'View camera',
+                                            () => onConnect(isViewCamera: true)
+                                          ),
+                                        if (!isTerminalMenuHidden())
+                                          (
+                                            '${translate('Terminal')} (beta)',
+                                            () => onConnect(isTerminal: true)
+                                          ),
+                                        // `connect` routes this through the
+                                        // desktop path only; the peer card gates
+                                        // it the same way.
+                                        if (isDesktop &&
+                                            !isTcpTunnelingMenuHidden())
+                                          (
+                                            'TCP tunneling',
+                                            () =>
+                                                onConnect(isTcpTunneling: true)
+                                          ),
+                                      ]
+                                          .map<MenuEntryBase<String>>(
+                                              (e) => MenuEntryButton<String>(
+                                                    childBuilder:
+                                                        (TextStyle? style) =>
+                                                            Text(
+                                                      translate(e.$1),
+                                                      style: style,
+                                                    ),
+                                                    proc: () => e.$2(),
+                                                    padding: EdgeInsets.symmetric(
+                                                        horizontal:
+                                                            kDesktopMenuPadding
+                                                                .left),
+                                                    dismissOnClicked: true,
+                                                  ))
+                                          .followedBy([
+                                            MenuEntryDivider<String>(),
+                                            _requestApprovalMenu(context),
+                                          ])
+                                          .map((e) => e.build(
+                                              context,
+                                              const MenuConfig(
+                                                  commonColor:
+                                                      CustomPopupMenuTheme
+                                                          .commonColor,
+                                                  height: CustomPopupMenuTheme
+                                                      .height,
+                                                  dividerHeight:
+                                                      CustomPopupMenuTheme
+                                                          .dividerHeight)))
+                                          .expand((i) => i)
+                                          .toList(),
+                                      elevation: 8,
                                     )
-                                  : Icon(IconFont.more, size: 14),
-                              onTapDown: (e) {
-                                offset = e.globalPosition;
-                              },
-                              onTap: () async {
-                                _menuOpen.value = true;
-                                final x = offset.dx;
-                                final y = offset.dy;
-                                await mod_menu
-                                    .showMenu(
-                                  context: context,
-                                  position: RelativeRect.fromLTRB(x, y, x, y),
-                                  items: [
-                                    (
-                                      'Transfer file',
-                                      () => onConnect(isFileTransfer: true)
-                                    ),
-                                    if (!isViewCameraMenuHidden())
-                                      (
-                                        'View camera',
-                                        () => onConnect(isViewCamera: true)
-                                      ),
-                                    if (!isTerminalMenuHidden())
-                                      (
-                                        '${translate('Terminal')} (beta)',
-                                        () => onConnect(isTerminal: true)
-                                      ),
-                                    // `connect` routes this through the
-                                    // desktop path only; the peer card gates
-                                    // it the same way.
-                                    if (isDesktop && !isTcpTunnelingMenuHidden())
-                                      (
-                                        'TCP tunneling',
-                                        () => onConnect(isTcpTunneling: true)
-                                      ),
-                                  ]
-                                      .map<MenuEntryBase<String>>(
-                                          (e) => MenuEntryButton<String>(
-                                            childBuilder: (TextStyle? style) =>
-                                                Text(
-                                              translate(e.$1),
-                                              style: style,
-                                            ),
-                                            proc: () => e.$2(),
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal:
-                                                    kDesktopMenuPadding.left),
-                                            dismissOnClicked: true,
-                                          ))
-                                      .followedBy([
-                                        MenuEntryDivider<String>(),
-                                        _requestApprovalMenu(context),
-                                      ])
-                                      .map((e) => e.build(
-                                          context,
-                                          const MenuConfig(
-                                              commonColor: CustomPopupMenuTheme
-                                                  .commonColor,
-                                              height:
-                                                  CustomPopupMenuTheme.height,
-                                              dividerHeight:
-                                                  CustomPopupMenuTheme
-                                                      .dividerHeight)))
-                                      .expand((i) => i)
-                                      .toList(),
-                                  elevation: 8,
-                                )
-                                    .then((_) {
-                                  _menuOpen.value = false;
-                                });
-                              },
-                            ));
-                      },
-                    ),
-                  ),
+                                        .then((_) {
+                                      _menuOpen.value = false;
+                                    });
+                                  },
+                          )),
+                    ]);
+                  },
                 ),
-              ]),
+              ],
             ),
           ],
         ),
       ),
     );
-    return Container(
-        constraints: const BoxConstraints(maxWidth: 600), child: w);
   }
 }

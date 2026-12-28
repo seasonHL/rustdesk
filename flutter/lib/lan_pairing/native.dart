@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../common.dart';
 import '../consts.dart';
+import '../common/widgets/home_style.dart';
+import '../desktop/pages/desktop_setting_page.dart';
 import '../models/platform_model.dart';
 import '../utils/multi_window_manager.dart';
 import 'protocol.dart';
@@ -169,24 +171,67 @@ Future<void> _openDesktop(BuildContext context, Identity selected) async {
   }
 }
 
+Widget lanPairingAction() {
+  if (!_allowed) return const SizedBox.shrink();
+  return ValueListenableBuilder<Identity?>(
+    valueListenable: _device,
+    builder: (context, server, _) {
+      final label = translate(
+          server == null ? 'Pair with LAN server' : 'Paired LAN device');
+      void manage() {
+        if (isDesktop) {
+          DesktopSettingPage.switch2page(SettingsTabKey.network);
+        } else {
+          showLanPairing(context);
+        }
+      }
+
+      final text = ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: isMobile ? 110 : 155),
+        child: Text(label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: isMobile ? 12 : 13, height: 1.25)),
+      );
+      final style = TextButton.styleFrom(
+          foregroundColor: HomeStyle.blue(context),
+          minimumSize: Size(0, isMobile ? 48 : 36),
+          padding: const EdgeInsets.symmetric(horizontal: 8));
+      return Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: isMobile
+            ? TextButton(onPressed: manage, style: style, child: text)
+            : TextButton.icon(
+                onPressed: manage,
+                style: style,
+                icon: const Icon(Icons.devices_outlined, size: 20),
+                label: text,
+              ),
+      );
+    },
+  );
+}
+
 Widget pairedLanDevice() => ValueListenableBuilder<Identity?>(
       valueListenable: _device,
       builder: (context, server, _) {
-        if (server == null) return const SizedBox.shrink();
+        if (!isDesktop || server == null) return const SizedBox.shrink();
         final grant = server.grant;
         final hint = translate('Double-click to control the paired device');
         return Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(top: 8),
             child: Tooltip(
               message: grant == null ? hint : '$hint · ${server.grantLabel}',
               child: Material(
-                color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
+                color: HomeStyle.tint(context),
+                borderRadius: HomeStyle.radius,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: HomeStyle.radius,
                   onDoubleTap: () => _openDesktop(context, server),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     child: Row(children: [
                       Icon(
                           grant == null
@@ -197,14 +242,27 @@ Widget pairedLanDevice() => ValueListenableBuilder<Identity?>(
                       Expanded(
                           child: ValueListenableBuilder<String>(
                         valueListenable: _name,
-                        builder: (_, name, __) => Text(
-                            name.isEmpty
-                                ? translate('Paired LAN device')
-                                : name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
+                        builder: (_, name, __) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                name.isEmpty
+                                    ? server.host
+                                    : '$name · ${server.host}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
+                            Text(
+                                translate(grant == null
+                                    ? 'Server paired. Remote control still requires approval or a password.'
+                                    : 'Device authorized for remote control'),
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: HomeStyle.secondary(context))),
+                          ],
+                        ),
                       )),
-                      Text(server.host),
                       const SizedBox(width: 8),
                       TextButton(
                           onPressed: () => _openDesktop(context, server),
@@ -243,7 +301,7 @@ class _PairDialogState extends State<_PairDialog> {
   String? desktopError;
   List<String> hosts = [];
   final names = <String, String>{};
-  String message = 'Connecting...';
+  String message = 'Search';
   String? code;
   bool confirmed = false;
   bool accepted = false;
@@ -266,7 +324,7 @@ class _PairDialogState extends State<_PairDialog> {
   Future<void> scan() async {
     setState(() {
       desktopError = null;
-      message = 'Connecting...';
+      message = 'Search';
       hosts = [];
     });
     try {
@@ -414,6 +472,7 @@ class _PairDialogState extends State<_PairDialog> {
         // A malformed record can still be removed locally.
       }
     }
+    final busy = message == 'Search' || message == 'Connecting...';
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
@@ -422,7 +481,32 @@ class _PairDialogState extends State<_PairDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (message.isNotEmpty) Text(translate(message)),
+              if (trusted != null && code == null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(trusted.grant == null
+                      ? Icons.dns_outlined
+                      : Icons.verified_user_outlined),
+                  title: Text(trusted.host),
+                  subtitle: Text(translate('Paired LAN device')),
+                ),
+              if (code == null && !busy && saved.isNotEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error),
+                  onPressed:
+                      saving ? null : () => stopDiscovery(saved, trusted),
+                  child: Text(translate(trusted?.grant == null
+                      ? 'Stop automatic discovery'
+                      : 'Revoke remote control and stop discovery')),
+                ),
+              if (code == null && saved.isNotEmpty) const Divider(),
+              if (busy || saving) const LinearProgressIndicator(),
+              if (message.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(translate(message)),
+                ),
               if (desktopError != null) Text(desktopError!),
               if (isDesktop && hosts.isNotEmpty)
                 TextFormField(
@@ -437,11 +521,21 @@ class _PairDialogState extends State<_PairDialog> {
                 ),
               for (final host in hosts)
                 ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: Text(host),
+                  leading:
+                      Icon(Icons.dns_outlined, color: HomeStyle.blue(context)),
+                  contentPadding: EdgeInsets.zero,
+                  trailing: const Icon(Icons.chevron_right),
+                  title: Text(
+                      names[host]?.isNotEmpty == true ? names[host]! : host,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  subtitle: names[host]?.isNotEmpty == true ? Text(host) : null,
                   onTap: saving ? null : () => pair(host),
                 ),
               if (code != null) ...[
+                if (names[session!.identity.host]?.isNotEmpty == true)
+                  Text(names[session!.identity.host]!,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(session!.identity.host),
                 Text(code!, style: Theme.of(context).textTheme.headlineMedium),
                 if (confirmed) Text(translate('Waiting')),
@@ -450,23 +544,23 @@ class _PairDialogState extends State<_PairDialog> {
           ),
         ),
         actions: [
-          if (code == null && message != 'Connecting...' && saved.isNotEmpty)
-            TextButton(
-              onPressed: saving ? null : () => stopDiscovery(saved, trusted),
-              child: Text(translate(trusted?.grant == null
-                  ? 'Stop automatic discovery'
-                  : 'Revoke remote control and stop discovery')),
-            ),
-          if (code == null && message != 'Connecting...')
-            TextButton(
-                onPressed: saving ? null : scan,
-                child: Text(translate('Retry'))),
           TextButton(
             onPressed: saving ? null : () => Navigator.pop(context),
             child: Text(translate('Cancel')),
           ),
+          if (code == null && !busy)
+            ElevatedButton(
+                style: hosts.isEmpty
+                    ? HomeStyle.connect
+                    : ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: HomeStyle.tint(context),
+                        foregroundColor: HomeStyle.blue(context)),
+                onPressed: saving ? null : scan,
+                child: Text(translate('Retry'))),
           if (code != null)
             ElevatedButton(
+              style: HomeStyle.connect,
               onPressed: confirmed
                   ? null
                   : () {

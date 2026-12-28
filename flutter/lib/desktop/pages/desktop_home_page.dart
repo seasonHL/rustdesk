@@ -25,7 +25,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
-import '../widgets/button.dart';
+import '../../common/widgets/home_style.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -94,6 +94,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (!isOutgoingOnly && !isIncomingOnly) ...[
+        const Divider(height: 1, indent: 20, endIndent: 20),
+        const OnlineStatusWidget(),
+        if (DesktopSettingPage.tabKeys.contains(SettingsTabKey.safety))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                  foregroundColor: HomeStyle.blue(context)),
+              onPressed: () =>
+                  DesktopSettingPage.switch2page(SettingsTabKey.safety),
+              icon: const Icon(Icons.shield_outlined, size: 18),
+              label: Text(translate('Permissions')),
+            ),
+          ).paddingOnly(left: 12),
+      ],
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -131,21 +147,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
       child: Container(
-        width: isIncomingOnly ? 280.0 : 200.0,
+        width: isIncomingOnly ? 280.0 : (isOutgoingOnly ? 200.0 : 220.0),
         color: Theme.of(context).colorScheme.background,
         child: Stack(
           children: [
-            Column(
-              children: [
-                SingleChildScrollView(
-                  controller: _leftPaneScrollController,
-                  child: Column(
-                    key: _childKey,
-                    children: children,
-                  ),
+            Positioned.fill(
+              child: SingleChildScrollView(
+                controller: _leftPaneScrollController,
+                child: Column(
+                  key: _childKey,
+                  children: children,
                 ),
-                Expanded(child: Container())
-              ],
+              ),
             ),
             if (isOutgoingOnly)
               Positioned(
@@ -216,11 +229,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           translate("ID"),
                           style: TextStyle(
                               fontSize: 14,
-                              color: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.color
-                                  ?.withOpacity(0.5)),
+                              color: HomeStyle.secondary(context)),
                         ).marginOnly(top: 5),
                         buildPopupMenu(context)
                       ],
@@ -316,7 +325,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   AutoSizeText(
                     translate("One-time Password"),
                     style: TextStyle(
-                        fontSize: 14, color: textColor?.withOpacity(0.5)),
+                        fontSize: 14, color: HomeStyle.secondary(context)),
                     maxLines: 1,
                   ),
                   Row(
@@ -338,7 +347,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                               contentPadding:
                                   EdgeInsets.only(top: 14, bottom: 10),
                             ),
-                            style: TextStyle(fontSize: 15),
+                            style: TextStyle(fontSize: 18),
                           ).workaroundFreezeLinuxMint(),
                         ),
                       ),
@@ -353,13 +362,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                   Icons.refresh,
                                   color: refreshHover.value
                                       ? textColor
-                                      : Color(0xFFDDDDDD),
+                                      : HomeStyle.secondary(context),
                                   size: 22,
                                 ))),
                           ),
                           onHover: (value) => refreshHover.value = value,
                         ).marginOnly(right: 8, top: 4),
-                      if (!bind.isDisableSettings())
+                      if (DesktopSettingPage.tabKeys
+                          .contains(SettingsTabKey.safety))
                         InkWell(
                           child: Tooltip(
                             message: translate('Change Password'),
@@ -368,7 +378,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                 Icons.edit,
                                 color: editHover.value
                                     ? textColor
-                                    : Color(0xFFDDDDDD),
+                                    : HomeStyle.secondary(context),
                                 size: 22,
                               ).marginOnly(right: 8, top: 4),
                             ),
@@ -620,98 +630,45 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
     }
 
-    return Stack(
-      children: [
-        Container(
-          margin: EdgeInsets.fromLTRB(
-              0, marginTop, 0, bind.isIncomingOnly() ? marginTop : 0),
-          child: Container(
-              decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  Color.fromARGB(255, 226, 66, 188),
-                  Color.fromARGB(255, 244, 114, 124),
-                ],
-              )),
-              padding: EdgeInsets.all(20),
-              child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: (title.isNotEmpty
-                          ? <Widget>[
-                              Center(
-                                  child: Text(
-                                translate(title),
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15),
-                              ).marginOnly(bottom: 6)),
-                            ]
-                          : <Widget>[]) +
-                      <Widget>[
-                        if (content.isNotEmpty)
-                          Text(
-                            translate(content),
-                            style: TextStyle(
-                                height: 1.5,
-                                color: Colors.white,
-                                fontWeight: FontWeight.normal,
-                                fontSize: 13),
-                          ).marginOnly(bottom: 20)
-                      ] +
-                      (btnText.isNotEmpty
-                          ? <Widget>[
-                              Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    FixedWidthButton(
-                                      width: 150,
-                                      padding: 8,
-                                      isOutline: true,
-                                      text: translate(btnText),
-                                      textColor: Colors.white,
-                                      borderColor: Colors.white,
-                                      textSize: 20,
-                                      radius: 10,
-                                      onTap: onPressed,
-                                    )
-                                  ])
-                            ]
-                          : <Widget>[]) +
-                      (help != null
-                          ? <Widget>[
-                              Center(
-                                  child: InkWell(
-                                      onTap: () async =>
-                                          await launchUrl(Uri.parse(link!)),
-                                      child: Text(
-                                        translate(help),
-                                        style: TextStyle(
-                                            decoration:
-                                                TextDecoration.underline,
-                                            color: Colors.white,
-                                            fontSize: 12),
-                                      )).marginOnly(top: 6)),
-                            ]
-                          : <Widget>[]))),
-        ),
-        if (closeButton != null && closeButton == true)
-          Positioned(
-            top: 18,
-            right: 0,
-            child: IconButton(
-              icon: Icon(
-                Icons.close,
-                color: Colors.white,
-                size: 20,
-              ),
-              onPressed: closeCard,
+    return Container(
+      margin: EdgeInsets.fromLTRB(
+          12, marginTop, 12, bind.isIncomingOnly() ? marginTop : 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: HomeStyle.tint(context),
+        borderRadius: HomeStyle.radius,
+        border: Border.all(color: MyTheme.accent.withAlpha(51)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title.isNotEmpty || closeButton == true)
+            Row(children: [
+              Expanded(child: Text(translate(title), style: HomeStyle.title)),
+              if (closeButton == true)
+                IconButton(
+                  tooltip: translate('Close'),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: closeCard,
+                ),
+            ]).marginOnly(bottom: 6),
+          if (content.isNotEmpty)
+            Text(translate(content),
+                style: const TextStyle(height: 1.45, fontSize: 13)),
+          if (btnText.isNotEmpty)
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: HomeStyle.blue(context)),
+              onPressed: onPressed,
+              child: Text(translate(btnText)),
+            ).marginOnly(top: 12),
+          if (help != null)
+            TextButton(
+              onPressed: () => launchUrl(Uri.parse(link!)),
+              child: Text(translate(help)),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 

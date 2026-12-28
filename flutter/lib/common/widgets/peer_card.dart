@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
 import '../../common.dart';
+import 'home_style.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
@@ -48,8 +49,8 @@ class _PeerCard extends StatefulWidget {
 class _PeerCardState extends State<_PeerCard>
     with AutomaticKeepAliveClientMixin {
   var _menuPos = RelativeRect.fill;
-  final double _cardRadius = 16;
-  final double _tileRadius = 5;
+  final double _cardRadius = 12;
+  final double _tileRadius = 10;
   final double _borderWidth = 2;
 
   @override
@@ -87,6 +88,8 @@ class _PeerCardState extends State<_PeerCard>
     final peer = super.widget.peer;
     return Card(
         margin: EdgeInsets.symmetric(horizontal: 2),
+        elevation: 0,
+        shape: const RoundedRectangleBorder(borderRadius: HomeStyle.radius),
         child: gestureDetector(
           child: Container(
               padding: EdgeInsets.only(left: 12, top: 8, bottom: 8),
@@ -134,13 +137,17 @@ class _PeerCardState extends State<_PeerCard>
     return peerTabShowNote(widget.tab) && peer.note.isNotEmpty;
   }
 
+  Widget _platformIcon(Peer peer, double size) => ColorFiltered(
+        colorFilter: ColorFilter.mode(HomeStyle.blue(context), BlendMode.srcIn),
+        child: getPlatformImage(peer.platform, size: size),
+      );
+
   makeChild(bool isPortrait, Peer peer) {
     final name = hideUsernameOnCard == true
         ? peer.hostname
         : '${peer.username}${peer.username.isNotEmpty && peer.hostname.isNotEmpty ? '@' : ''}${peer.hostname}';
     final greyStyle = TextStyle(
-        fontSize: 11,
-        color: Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.6));
+        fontSize: isPortrait ? 13 : 12, color: HomeStyle.secondary(context));
     final showNote = _showNote(peer);
 
     return Row(
@@ -148,7 +155,7 @@ class _PeerCardState extends State<_PeerCard>
       children: [
         Container(
             decoration: BoxDecoration(
-              color: str2color('${peer.id}${peer.platform}', 0x7f),
+              color: HomeStyle.tint(context),
               borderRadius: isPortrait
                   ? BorderRadius.circular(_tileRadius)
                   : BorderRadius.only(
@@ -161,20 +168,21 @@ class _PeerCardState extends State<_PeerCard>
             height: isPortrait ? 50 : null,
             child: Stack(
               children: [
-                getPlatformImage(peer.platform, size: isPortrait ? 38 : 30)
-                    .paddingAll(6),
+                _platformIcon(peer, isPortrait ? 32 : 26).paddingAll(6),
                 if (_shouldBuildPasswordIcon(peer))
                   Positioned(
                     top: 1,
                     left: 1,
-                    child: Icon(Icons.key, size: 6, color: Colors.white),
+                    child: Icon(Icons.key,
+                        size: 10, color: HomeStyle.secondary(context)),
                   ),
               ],
             )),
         Expanded(
           child: Container(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.background,
+              color:
+                  isPortrait ? null : Theme.of(context).colorScheme.background,
               borderRadius: BorderRadius.only(
                 topRight: Radius.circular(_tileRadius),
                 bottomRight: Radius.circular(_tileRadius),
@@ -204,7 +212,7 @@ class _PeerCardState extends State<_PeerCard>
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   name,
-                                  style: isPortrait ? null : greyStyle,
+                                  style: greyStyle,
                                   textAlign: TextAlign.start,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -220,7 +228,7 @@ class _PeerCardState extends State<_PeerCard>
                                   alignment: Alignment.centerLeft,
                                   child: Text(
                                     peer.note,
-                                    style: isPortrait ? null : greyStyle,
+                                    style: greyStyle,
                                     textAlign: TextAlign.start,
                                     overflow: TextOverflow.ellipsis,
                                   ).marginOnly(
@@ -306,17 +314,19 @@ class _PeerCardState extends State<_PeerCard>
               children: [
                 Expanded(
                   child: Container(
-                    color: str2color('${peer.id}${peer.platform}', 0x7f),
+                    color: HomeStyle.tint(context),
                     child: Row(
                       children: [
                         Expanded(
                           child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                child:
-                                    getPlatformImage(peer.platform, size: 60),
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _platformIcon(peer, 40),
+                                ),
                               ),
                               Row(
                                 children: [
@@ -326,9 +336,9 @@ class _PeerCardState extends State<_PeerCard>
                                       waitDuration: const Duration(seconds: 1),
                                       child: Text(
                                         name,
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 12),
+                                        style: TextStyle(
+                                            color: HomeStyle.secondary(context),
+                                            fontSize: 13),
                                         textAlign: TextAlign.center,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -345,9 +355,9 @@ class _PeerCardState extends State<_PeerCard>
                                       waitDuration: const Duration(seconds: 1),
                                       child: Text(
                                         peer.note,
-                                        style: const TextStyle(
-                                            color: Colors.white38,
-                                            fontSize: 10),
+                                        style: TextStyle(
+                                            color: HomeStyle.secondary(context),
+                                            fontSize: 12),
                                         textAlign: TextAlign.center,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -400,7 +410,8 @@ class _PeerCardState extends State<_PeerCard>
           Positioned(
             top: 4,
             left: 12,
-            child: Icon(Icons.key, size: 12, color: Colors.white),
+            child:
+                Icon(Icons.key, size: 14, color: HomeStyle.secondary(context)),
           ),
         if (colors.isNotEmpty)
           Positioned(
@@ -1489,9 +1500,10 @@ Widget getOnline(double rightPadding, bool online) {
       message: translate(online ? 'Online' : 'Offline'),
       waitDuration: const Duration(seconds: 1),
       child: Padding(
-          padding: EdgeInsets.fromLTRB(0, 4, rightPadding, 4),
-          child: CircleAvatar(
-              radius: 3, backgroundColor: online ? Colors.green : kColorWarn)));
+          padding: EdgeInsets.only(right: rightPadding),
+          child: Icon(online ? Icons.check_circle : Icons.circle_outlined,
+              size: 14,
+              color: online ? const Color(0xFF179367) : Colors.blueGrey)));
 }
 
 Widget build_more(BuildContext context,

@@ -16,6 +16,8 @@ import 'package:window_manager/window_manager.dart';
 import '../../common.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
+import '../formatter/id_formatter.dart';
+import 'home_style.dart';
 import 'peer_card.dart';
 
 typedef PeerFilter = bool Function(Peer peer);
@@ -188,12 +190,17 @@ class _PeersViewState extends State<_PeersView>
         if (peers.peers.isEmpty) {
           gFFI.peerTabModel.setCurrentTabCachedPeers([]);
           return Center(
-            child: Column(
+            child: SingleChildScrollView(
+                child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  Icons.sentiment_very_dissatisfied_rounded,
-                  color: Theme.of(context).tabBarTheme.labelColor,
+                  widget.peers.loadEvent == LoadEvent.recent
+                      ? Icons.history
+                      : widget.peers.loadEvent == LoadEvent.favorite
+                          ? Icons.star_border
+                          : Icons.devices_outlined,
+                  color: HomeStyle.secondary(context),
                   size: 40,
                 ).paddingOnly(bottom: 10),
                 Text(
@@ -202,11 +209,11 @@ class _PeersViewState extends State<_PeersView>
                   ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Theme.of(context).tabBarTheme.labelColor,
+                    color: HomeStyle.secondary(context),
                   ),
                 ),
               ],
-            ),
+            )),
           );
         } else {
           return _buildPeersView(peers);
@@ -230,6 +237,7 @@ class _PeersViewState extends State<_PeersView>
 
   Widget _buildPeersView(Peers peers) {
     final updateEvent = peers.event;
+    final compact = isMobile && MediaQuery.sizeOf(context).height < 500;
     final body = ObxValue<RxList>((filters) {
       return FutureBuilder<List<Peer>>(
         builder: (context, snapshot) {
@@ -237,6 +245,24 @@ class _PeersViewState extends State<_PeersView>
             var peers = snapshot.data!;
             if (peers.length > 1000) peers = peers.sublist(0, 1000);
             gFFI.peerTabModel.setCurrentTabCachedPeers(peers);
+            if (peers.isEmpty && filters[0].value.trim().isNotEmpty) {
+              return Center(
+                child: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.search_off,
+                        size: 32, color: HomeStyle.secondary(context)),
+                    Text("${translate('Search')} · 0"),
+                    TextButton(
+                      onPressed: () {
+                        peerSearchTextController.clear();
+                        peerSearchText.value = '';
+                      },
+                      child: Text(translate('Clear')),
+                    ),
+                  ]),
+                ),
+              );
+            }
             buildOnePeer(Peer peer, bool isPortrait) {
               final visibilityChild = VisibilityDetector(
                 key: ValueKey(_cardId(peer.id)),
@@ -254,7 +280,9 @@ class _PeersViewState extends State<_PeersView>
                       ? Container(height: 45, child: visibilityChild)
                       : peerCardUiType.value == PeerUiType.grid
                           ? SizedBox(
-                              width: 220, height: 140, child: visibilityChild)
+                              width: compact ? 200 : 220,
+                              height: compact ? 104 : 140,
+                              child: visibilityChild)
                           : SizedBox(
                               width: 220, height: 42, child: visibilityChild))
                   : Container(child: visibilityChild);
@@ -396,12 +424,14 @@ class _PeersViewState extends State<_PeersView>
     if (searchText.isEmpty) {
       return peers;
     }
+    final digits = trimID(searchText);
+    final groupedId = digits != searchText && RegExp(r'^\d+$').hasMatch(digits);
     searchText = searchText.toLowerCase();
     final matches = await Future.wait(
         peers.map((peer) => matchPeer(searchText, peer, widget.peerTabIndex)));
     final filteredList = List<Peer>.empty(growable: true);
     for (var i = 0; i < peers.length; i++) {
-      if (matches[i]) {
+      if (matches[i] || (groupedId && peers[i].id.contains(digits))) {
         filteredList.add(peers[i]);
       }
     }

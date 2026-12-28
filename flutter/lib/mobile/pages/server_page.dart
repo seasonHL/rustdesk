@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../common.dart';
 import '../../common/widgets/dialog.dart';
+import '../../common/widgets/home_style.dart';
 import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
@@ -237,16 +238,19 @@ class ServiceNotRunningNotification extends StatelessWidget {
 
     return PaddingCard(
         title: translate("Service is not running"),
-        titleIcon:
-            const Icon(Icons.warning_amber_sharp, color: Colors.redAccent),
+        titleIcon: Icon(Icons.pause_circle_outline,
+            color: HomeStyle.secondary(context)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(translate("android_start_service_tip"),
-                    style:
-                        const TextStyle(fontSize: 12, color: MyTheme.darkGray))
+                    style: TextStyle(
+                        fontSize: 14,
+                        height: 1.5,
+                        color: HomeStyle.secondary(context)))
                 .marginOnly(bottom: 8),
             ElevatedButton.icon(
+                style: HomeStyle.connect,
                 icon: const Icon(Icons.play_arrow),
                 onPressed: () {
                   if (gFFI.userModel.userName.value.isEmpty &&
@@ -309,20 +313,10 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
 
     return AlertDialog(
       content: ClipRRect(
-        borderRadius: BorderRadius.circular(20.0),
+        borderRadius: HomeStyle.radius,
         child: SingleChildScrollView(
           child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-                colors: [
-                  Color(0xffe242bc),
-                  Color(0xfff4727c),
-                ],
-              ),
-            ),
-            padding: EdgeInsets.all(25.0),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,17 +325,18 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                   children: [
                     Icon(
                       Icons.warning_amber_sharp,
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.error,
                     ),
                     SizedBox(width: 10),
-                    Text(
+                    Expanded(
+                        child: Text(
                       translate("Warning"),
                       style: TextStyle(
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.error,
                         fontWeight: FontWeight.bold,
                         fontSize: 20.0,
                       ),
-                    ),
+                    )),
                   ],
                 ),
                 SizedBox(height: 20),
@@ -356,18 +351,16 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                   translate("scam_title"),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 22.0,
+                    fontSize: 20,
                   ),
                 ),
                 SizedBox(height: 18),
                 Text(
                   "${translate("scam_text1")}\n\n${translate("scam_text2")}\n",
                   style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16.0,
+                    height: 1.5,
+                    fontSize: 16,
                   ),
                 ),
                 Row(
@@ -380,18 +373,12 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                         });
                       },
                     ),
-                    Text(
-                      translate("Don't show again"),
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15.0,
-                      ),
-                    ),
+                    Expanded(child: Text(translate("Don't show again"))),
                   ],
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
                   children: [
                     Container(
                       constraints: BoxConstraints(maxWidth: 150),
@@ -406,9 +393,7 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                                       key: "show-scam-warning", value: "N");
                                 }
                               },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent,
-                        ),
+                        style: HomeStyle.connect,
                         child: Text(
                           isButtonLocked
                               ? "${translate("I Agree")} (${_countdown}s)"
@@ -422,16 +407,12 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                         ),
                       ),
                     ),
-                    SizedBox(width: 15),
                     Container(
                       constraints: BoxConstraints(maxWidth: 150),
-                      child: ElevatedButton(
+                      child: OutlinedButton(
                         onPressed: () {
                           Navigator.of(context).pop();
                         },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent,
-                        ),
                         child: Text(
                           translate("Decline"),
                           style: TextStyle(
@@ -469,10 +450,12 @@ class ServerInfo extends StatelessWidget {
     const Color colorNegative = Colors.red;
     const double iconMarginRight = 15;
     const double iconSize = 24;
-    const TextStyle textStyleHeading = TextStyle(
-        fontSize: 16.0, fontWeight: FontWeight.bold, color: Colors.grey);
+    final textStyleHeading = TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: HomeStyle.secondary(context));
     const TextStyle textStyleValue =
-        TextStyle(fontSize: 25.0, fontWeight: FontWeight.bold);
+        TextStyle(fontSize: 22, fontWeight: FontWeight.w600);
 
     void copyToClipboard(String value) {
       Clipboard.setData(ClipboardData(text: value));
@@ -507,8 +490,9 @@ class ServerInfo extends StatelessWidget {
     return PaddingCard(
         title: translate('Your Device'),
         child: Column(
-          // ID
           children: [
+            ConnectionStateNotification(),
+            const Divider(height: 24),
             Row(children: [
               const Icon(Icons.perm_identity,
                       color: Colors.grey, size: iconSize)
@@ -519,12 +503,13 @@ class ServerInfo extends StatelessWidget {
               )
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(
+              Expanded(
+                  child: Text(
                 model.serverId.value.text,
                 style: textStyleValue,
-              ),
+              )),
               IconButton(
-                  visualDensity: VisualDensity.compact,
+                  tooltip: translate('Copy'),
                   icon: Icon(Icons.copy_outlined),
                   onPressed: () {
                     copyToClipboard(model.serverId.value.text.trim());
@@ -534,33 +519,34 @@ class ServerInfo extends StatelessWidget {
             Row(children: [
               const Icon(Icons.lock_outline, color: Colors.grey, size: iconSize)
                   .marginOnly(right: iconMarginRight),
-              Text(
+              Expanded(
+                  child: Text(
                 translate('One-time Password'),
                 style: textStyleHeading,
-              )
+              ))
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(
+              Expanded(
+                  child: Text(
                 !showOneTime ? '-' : model.serverPasswd.value.text,
                 style: textStyleValue,
-              ),
+              )),
               !showOneTime
                   ? SizedBox.shrink()
                   : Row(children: [
                       IconButton(
-                          visualDensity: VisualDensity.compact,
+                          tooltip: translate('Refresh Password'),
                           icon: const Icon(Icons.refresh),
                           onPressed: () => bind.mainUpdateTemporaryPassword()),
                       IconButton(
-                          visualDensity: VisualDensity.compact,
+                          tooltip: translate('Copy'),
                           icon: Icon(Icons.copy_outlined),
                           onPressed: () {
                             copyToClipboard(
                                 model.serverPasswd.value.text.trim());
                           })
                     ])
-            ]).marginOnly(left: 40, bottom: 15),
-            ConnectionStateNotification()
+            ]).marginOnly(left: 39),
           ],
         ));
   }
@@ -628,12 +614,12 @@ class _PermissionCheckerState extends State<PermissionChecker> {
         !allowPermChangeInAcceptWindow;
     return PaddingCard(
         title: translate("Permissions"),
+        titleIcon: Icon(Icons.shield_outlined, color: HomeStyle.blue(context)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           serverModel.mediaOk && !hideStopService
-              ? ElevatedButton.icon(
-                      style: ButtonStyle(
-                          backgroundColor:
-                              MaterialStateProperty.all(Colors.red)),
+              ? OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error),
                       icon: const Icon(Icons.stop),
                       onPressed: serverModel.toggleService,
                       label: Text(translate("Stop service")))
@@ -707,7 +693,6 @@ class PermissionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SwitchListTile(
-        visualDensity: VisualDensity.compact,
         contentPadding: EdgeInsets.all(0),
         title: Text(name),
         value: isOk,
@@ -878,11 +863,7 @@ class PaddingCard extends StatelessWidget {
                 children: [
                   titleIcon?.marginOnly(right: 10) ?? const SizedBox.shrink(),
                   Expanded(
-                    child: Text(title!,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.merge(TextStyle(fontWeight: FontWeight.bold))),
+                    child: Text(title!, style: HomeStyle.title),
                   )
                 ],
               )));
@@ -890,13 +871,11 @@ class PaddingCard extends StatelessWidget {
     return SizedBox(
         width: double.maxFinite,
         child: Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
+          elevation: 0,
+          shape: const RoundedRectangleBorder(borderRadius: HomeStyle.radius),
           margin: const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 0),
           child: Padding(
-            padding:
-                const EdgeInsets.symmetric(vertical: 15.0, horizontal: 20.0),
+            padding: const EdgeInsets.all(16),
             child: Column(
               children: children,
             ),
