@@ -113,6 +113,15 @@ pub async fn discover() -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(any(feature = "flutter", test))]
+pub(super) fn discovered_peer_id(peers: Vec<config::DiscoveryPeer>, host: &str) -> Option<String> {
+    let mut matches = peers
+        .into_iter()
+        .filter(|peer| peer.online && peer.ip_mac.contains_key(host));
+    let peer = matches.next()?;
+    matches.next().is_none().then_some(peer.id)
+}
+
 pub fn send_wol(id: String) {
     let interfaces = default_net::get_interfaces();
     for peer in &config::LanPeers::load().peers {
@@ -364,8 +373,23 @@ async fn handle_received_peers(
 
 #[cfg(test)]
 mod tests {
-    use super::is_local_ping;
+    use super::{config::DiscoveryPeer, discovered_peer_id, is_local_ping};
     use default_net::{ip::Ipv4Net, Interface};
+
+    #[test]
+    fn paired_host_matches_only_its_live_discovery_card() {
+        let host = "192.0.2.1";
+        let peer = |id: &str, online| DiscoveryPeer {
+            id: id.into(),
+            online,
+            ip_mac: [(host.into(), "02:00:00:00:00:01".into())].into(),
+            ..Default::default()
+        };
+        let cards = vec![peer("123456", true), peer("654321", false)];
+        assert_eq!(discovered_peer_id(cards, host).as_deref(), Some("123456"));
+        let ambiguous = vec![peer("123456", true), peer("654321", true)];
+        assert_eq!(discovered_peer_id(ambiguous, host), None);
+    }
 
     #[test]
     fn answers_only_local_pings() {

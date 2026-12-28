@@ -156,6 +156,16 @@ Future<String?> resolvePairedDesktop(String pairing, {bool notify = false}) asyn
   return found.desktopAddress;
 }
 
+Future<bool> openPairedLanPeer(BuildContext context, String peerId) async {
+  final server = _device.value;
+  if (server == null || server.grant == null || peerId.isEmpty) return false;
+  final id = await bind.mainGetCommon(key: 'lan-peer-id:${server.host}');
+  if (id != peerId) return false;
+  // Discovery selects the card. Only the verified pairing can open the session.
+  if (context.mounted) await _openDesktop(context, server);
+  return true;
+}
+
 Future<void> _openDesktop(BuildContext context, Identity selected) async {
   if (_connecting) return;
   _connecting = true;

@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../../common.dart';
 import 'home_style.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../../lan_pairing/pairing.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
@@ -1591,6 +1592,16 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
     bool isRDP = false,
     bool isTerminal = false,
     String loginMethod = ''}) async {
+  if (tab == PeerTabIndex.lan &&
+      isDesktop &&
+      loginMethod.isEmpty &&
+      !isFileTransfer &&
+      !isViewCamera &&
+      !isTcpTunneling &&
+      !isRDP &&
+      !isTerminal) {
+    if (await openPairedLanPeer(context, peer.id) || !context.mounted) return;
+  }
   var password = '';
   bool isSharedPassword = false;
   if (tab == PeerTabIndex.ab) {

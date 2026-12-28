@@ -3008,6 +3008,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    if let Some(host) = key.strip_prefix("lan-peer-id:") {
+        return crate::lan::discovered_peer_id(config::LanPeers::load().peers, host)
+            .unwrap_or_default();
+    }
     if let Some(request) = key.strip_prefix("revoke-lan-control:") {
         return crate::lan_control::revoke_proof(request).unwrap_or_else(|err| {
             log::trace!("LAN control revocation failed: {err}");
