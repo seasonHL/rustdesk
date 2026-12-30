@@ -36,6 +36,30 @@ pub(crate) fn enrollment() -> ResultType<String> {
     Ok(crate::encode64([id, key.0].concat()))
 }
 
+#[cfg(any(feature = "flutter", target_os = "android", target_os = "ios", test))]
+pub(crate) fn account_credentials(request: &str) -> ResultType<String> {
+    let bytes = crate::decode64(request)?;
+    if !matches!(bytes.len(), 32 | 96) {
+        bail!("Invalid LAN account request");
+    }
+    let (pin, challenge) = bytes.split_at(32);
+    let (secret, _) = Config::get_key_pair();
+    let seed = secret
+        .get(..32)
+        .and_then(hmacsha256::Key::from_slice)
+        .ok_or_else(|| anyhow!("Device identity unavailable"))?;
+    // Scope the account to this installation and server, independent of IP and grant rotation.
+    let input = [b"rustdesk-lan-account-v1".as_slice(), pin].concat();
+    let mut credentials = hmacsha256::authenticate(&input, &seed).0.to_vec();
+    if !challenge.is_empty() {
+        let (id, nonce) = challenge.split_at(32);
+        let key = hmacsha256::Key(device_key(id.try_into()?)?.0);
+        let input = [b"rustdesk-lan-login-v1".as_slice(), nonce, &credentials].concat();
+        credentials.extend_from_slice(&hmacsha256::authenticate(&input, &key).0);
+    }
+    Ok(crate::encode64(credentials))
+}
+
 pub(crate) fn revoke_proof(request: &str) -> ResultType<String> {
     let bytes = crate::decode64(request)?;
     if bytes.len() != 64 {
@@ -207,6 +231,27 @@ mod tests {
             Stream::Tcp(FramedStream::from(tcp, addr)),
             Stream::Tcp(FramedStream::from(accepted, addr)),
         )
+    }
+
+    #[test]
+    fn lan_account_survives_repair_and_is_specific_to_one_server() {
+        let pin = nonce();
+        let credential =
+            crate::decode64(account_credentials(&crate::encode64(pin)).unwrap()).unwrap();
+        assert_ne!(
+            crate::encode64(&credential),
+            account_credentials(&crate::encode64(nonce())).unwrap()
+        );
+        for _ in 0..2 {
+            let material = crate::decode64(enrollment().unwrap()).unwrap();
+            let challenge = nonce();
+            let request = crate::encode64([pin.as_slice(), &material[..32], &challenge].concat());
+            let response = crate::decode64(account_credentials(&request).unwrap()).unwrap();
+            assert_eq!(&response[..32], credential);
+            let key = hmacsha256::Key::from_slice(&material[32..]).unwrap();
+            let input = [b"rustdesk-lan-login-v1".as_slice(), &challenge, &credential].concat();
+            assert_eq!(response[32..], hmacsha256::authenticate(&input, &key).0);
+        }
     }
 
     #[tokio::test]

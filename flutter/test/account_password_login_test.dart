@@ -3,9 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
+import 'package:flutter_hbb/lan_pairing/account.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,6 +81,26 @@ void main() {
     isTest = true;
     platformFFI.setBindingForTesting(binding);
     await initGlobalFFI();
+  });
+
+  test('LAN sign-in loads only the device book and respects logout', () async {
+    final user =
+        UserPayload.fromJson({'name': 'lan-device', 'display_name': 'PC'});
+    final account = LanAccount(
+        'paired',
+        user,
+        null,
+        (_) async => {
+              'tags': ['Private'],
+            });
+    await gFFI.userModel.loginLan(account);
+    expect(gFFI.userModel.accountLabelWithHandle, 'PC (@lan-device)');
+    expect(gFFI.abModel.currentAbTags, ['Private']);
+    expect(gFFI.groupModel.peers, isEmpty);
+    await gFFI.userModel.logOut();
+    await gFFI.userModel.loginLan(account);
+    expect(gFFI.userModel.isLogin, isFalse);
+    expect(gFFI.abModel.currentAbTags, isEmpty);
   });
 
   Future<void> openLogin(WidgetTester tester) async {

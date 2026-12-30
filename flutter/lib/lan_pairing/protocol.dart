@@ -7,6 +7,8 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
+part 'account_protocol.dart';
+
 const pairingPort = 21120;
 const _controlProtocol = 'rustdesk-control/1';
 const defaultDesktopPort = 21118;
@@ -288,7 +290,7 @@ class PairSession {
       socket = await RawSecureSocket.secure(
         tcp,
         host: host,
-        supportedProtocols: const [_controlProtocol],
+        supportedProtocols: const [_accountProtocol, _controlProtocol],
         onBadCertificate: (_) => true,
       ).timeout(timeout);
     } catch (_) {
@@ -319,8 +321,8 @@ class PairSession {
   }
 
   Future<String> compare({bool requestControl = false}) async {
-    _controlRequested =
-        requestControl && _socket.selectedProtocol == _controlProtocol;
+    _controlRequested = requestControl &&
+        (supportsAccounts || _socket.selectedProtocol == _controlProtocol);
     _send([_controlRequested ? 68 : 80]); // D or legacy P
     final commitment = await _read(32).timeout(_timeout);
     final random = Random.secure();
@@ -348,7 +350,7 @@ class PairSession {
   Future<void> revoke(
       Identity trusted, Future<String> Function(String) proof) async {
     if (!trusted.sameDevice(identity) ||
-        _socket.selectedProtocol != _controlProtocol) {
+        (!supportsAccounts && _socket.selectedProtocol != _controlProtocol)) {
       throw const FormatException();
     }
     final id = base64Decode(trusted.grant!);

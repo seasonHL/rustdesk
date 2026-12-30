@@ -5,12 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../common.dart';
+import '../common/hbbs/hbbs.dart';
 import '../consts.dart';
 import '../common/widgets/home_style.dart';
 import '../desktop/pages/desktop_setting_page.dart';
 import '../models/platform_model.dart';
+import '../models/peer_model.dart';
 import '../utils/multi_window_manager.dart';
+import 'account.dart';
 import 'protocol.dart';
+
+part 'login.dart';
 
 const _trust = 'lan-pairing-v1';
 final _device = ValueNotifier<Identity?>(null);
@@ -76,8 +81,13 @@ Future<void> _apply(Identity server, {Future<void> Function()? enroll}) async {
 }
 
 void startLanPairing() {
-  _refresh();
-  Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
+  Future<void> refresh() async {
+    await _refresh();
+    await _syncLanAccount();
+  }
+
+  refresh();
+  Timer.periodic(const Duration(minutes: 1), (_) => refresh());
 }
 
 Future<Identity> _identify(String host) async {
@@ -159,6 +169,11 @@ Future<String?> resolvePairedDesktop(String pairing, {bool notify = false}) asyn
 Future<bool> openPairedLanPeer(BuildContext context, String peerId) async {
   final server = _device.value;
   if (server == null || server.grant == null || peerId.isEmpty) return false;
+  if (peerId == server.desktopAddress &&
+      gFFI.userModel.lanAccount?.pairing == server.saved) {
+    await _openDesktop(context, server);
+    return true;
+  }
   final id = await bind.mainGetCommon(key: 'lan-peer-id:${server.host}');
   if (id != peerId) return false;
   // Discovery selects the card. Only the verified pairing can open the session.
@@ -424,9 +439,13 @@ class _PairDialogState extends State<_PairDialog> {
             desktopPort: server.desktopPort,
             grant: base64Encode(material.sublist(0, 32)));
         await _apply(server, enroll: () => session!.enroll(material));
+      } else if (session!.supportsAccounts && !bind.isDisableAccount()) {
+        await _apply(server, enroll: () => session!.enrollAccount(_proof));
       } else {
         await _apply(server);
       }
+      gFFI.userModel.lanLoginPaused = false;
+      unawaited(_syncLanAccount());
       _name.value = names[server.host] ?? '';
       if (mounted) {
         Navigator.pop(context);
@@ -464,6 +483,7 @@ class _PairDialogState extends State<_PairDialog> {
       await bind.mainSetLocalOption(key: _trust, value: '');
       _device.value = null;
       _name.value = '';
+      await gFFI.userModel.endLanLogin();
       if (mounted) Navigator.pop(context);
     } catch (_) {
       fail(translate(

@@ -8,6 +8,7 @@ import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:get/get.dart';
 
 import '../common.dart';
+import '../lan_pairing/account.dart';
 import '../utils/http_service.dart' as http;
 import 'model.dart';
 import 'platform_model.dart';
@@ -15,6 +16,34 @@ import 'platform_model.dart';
 bool refreshingUser = false;
 
 class UserModel {
+  LanAccount? lanAccount;
+  bool lanLoginPaused = false;
+
+  Future<void> loginLan(LanAccount account) async {
+    if (isLogin ||
+        lanLoginPaused ||
+        bind.isDisableAccount() ||
+        bind.mainGetLocalOption(key: 'access_token').isNotEmpty) {
+      return;
+    }
+    lanAccount = account;
+    networkError.value = '';
+    isAdmin.value = false;
+    avatar.value = '';
+    displayName.value = account.user.displayName;
+    userName.value = account.user.name;
+    await updateOtherModels();
+  }
+
+  Future<void> endLanLogin() async {
+    if (lanAccount == null) return;
+    userName.value = '';
+    displayName.value = '';
+    await gFFI.abModel.reset();
+    await gFFI.groupModel.reset();
+    lanAccount = null;
+  }
+
   final RxString userName = ''.obs;
   final RxString displayName = ''.obs;
   final RxString avatar = ''.obs;
@@ -59,6 +88,7 @@ class UserModel {
       await updateOtherModels();
       return;
     }
+    if (lanAccount != null) await endLanLogin();
     _updateLocalUserInfo();
     final url = await bind.mainGetApiServer();
     final body = {
@@ -168,6 +198,10 @@ class UserModel {
   }
 
   Future<void> logOut({String? apiServer}) async {
+    if (lanAccount != null) {
+      lanLoginPaused = apiServer == null;
+      return endLanLogin();
+    }
     final tag = gFFI.dialogManager.showLoading(translate('Waiting'));
     try {
       final url = apiServer ?? await bind.mainGetApiServer();

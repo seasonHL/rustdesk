@@ -41,6 +41,17 @@ class GroupModel {
     if (!gFFI.userModel.isLogin || groupLoading.value) return;
     if (gFFI.userModel.networkError.isNotEmpty) return;
     if (!force && initialized) return;
+    final lan = gFFI.userModel.lanAccount;
+    if (lan != null) {
+      deviceGroups.clear();
+      users.assignAll([lan.user]);
+      peers.assignAll([if (lan.desktop != null) lan.desktop!]);
+      groupLoadError.value = '';
+      initialized = true;
+      _callbackPeerUpdate();
+      platformFFI.tryHandle({'name': LoadEvent.group});
+      return;
+    }
     if (!quiet) {
       groupLoading.value = true;
       groupLoadError.value = "";
@@ -349,6 +360,11 @@ class GroupModel {
     users.clear();
     peers.clear();
     selectedAccessibleItemName.value = '';
+    if (gFFI.userModel.lanAccount != null) {
+      _callbackPeerUpdate();
+      platformFFI.tryHandle({'name': LoadEvent.group});
+      return;
+    }
     await bind.mainClearGroup();
   }
 

@@ -1592,7 +1592,9 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
     bool isRDP = false,
     bool isTerminal = false,
     String loginMethod = ''}) async {
-  if (tab == PeerTabIndex.lan &&
+  if ((tab == PeerTabIndex.lan ||
+          (tab == PeerTabIndex.group &&
+              gFFI.userModel.lanAccount?.desktop?.id == peer.id)) &&
       isDesktop &&
       loginMethod.isEmpty &&
       !isFileTransfer &&

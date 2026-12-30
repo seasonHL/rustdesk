@@ -3008,6 +3008,12 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    if let Some(request) = key.strip_prefix("lan-account:") {
+        return crate::lan_control::account_credentials(request).unwrap_or_else(|err| {
+            log::trace!("LAN account unavailable: {err}");
+            String::new()
+        });
+    }
     if let Some(host) = key.strip_prefix("lan-peer-id:") {
         return crate::lan::discovered_peer_id(config::LanPeers::load().peers, host)
             .unwrap_or_default();

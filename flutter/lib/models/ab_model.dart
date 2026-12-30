@@ -13,6 +13,9 @@ import 'package:bot_toast/bot_toast.dart';
 
 import '../utils/http_service.dart' as http;
 import '../common.dart';
+import '../lan_pairing/account.dart';
+
+part '../lan_pairing/address_book.dart';
 
 final syncAbOption = 'sync-ab-with-recent-sessions';
 bool shouldSyncAb() {
@@ -101,6 +104,13 @@ class AbModel {
     _currentName.value = '';
     _listPullError.value = '';
     _pulledOnce = false;
+    if (gFFI.userModel.lanAccount != null) {
+      listInitialized = false;
+      legacyMode.value = false;
+      _callbackPeerUpdate();
+      _refreshTab();
+      return;
+    }
     await bind.mainClearAb();
     listInitialized = false;
   }
@@ -141,6 +151,19 @@ class AbModel {
 
   Future<void> _pullAb(
       {required ForcePullAb? force, required bool quiet}) async {
+    final lan = gFFI.userModel.lanAccount;
+    if (lan != null) {
+      legacyMode.value = true;
+      if (current is! _LanAddressBook) {
+        addressbooks.clear();
+        addressbooks[_legacyAddressBookName] = _LanAddressBook(lan);
+        _currentName.value = _legacyAddressBookName;
+      }
+      listInitialized = true;
+      await current.pullAb(quiet: quiet);
+      _callbackPeerUpdate();
+      return;
+    }
     if (force == null && listInitialized && current.initialized) return;
     debugPrint("pullAb, force: $force, quiet: $quiet");
     if (!listInitialized || force == ForcePullAb.listAndCurrent) {
@@ -602,6 +625,7 @@ class AbModel {
 
 // #region cache
   _saveCache() {
+    if (gFFI.userModel.lanAccount != null) return;
     try {
       var ab_entries = _serializeCache();
       Map<String, dynamic> m = <String, dynamic>{

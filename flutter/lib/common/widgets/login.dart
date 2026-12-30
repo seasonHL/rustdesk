@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../common.dart';
 import '../../consts.dart';
+import '../../lan_pairing/pairing.dart';
 import './dialog.dart';
 import './oidc_auth_status.dart';
 
@@ -714,6 +715,7 @@ Future<bool?> loginDialog() {
 
 Future<bool?> _openLoginDialogOnce() async {
   try {
+    if (await retryLanLogin()) return true;
     return await _openLoginDialog();
   } finally {
     _activeLoginDialog = null;
